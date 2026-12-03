@@ -7,7 +7,8 @@ import type {
 } from '../../runtime/index.js';
 import type { LiveHiveHostContext } from './context.js';
 import { messageOf } from './context.js';
-import { handleLateResult } from './late-result.js';
+import { applyLateResultToLoaded } from './late-result.js';
+import { LateResultQueue } from './late-result-queue.js';
 import type { SessionOwnership } from './session-ownership.js';
 import type { LiveGraph, LoadGraphOptions } from './types.js';
 
@@ -29,12 +30,12 @@ export function lateResultHook(
 ): (nodeId: NodeId, outcome: LateActivationOutcome) => void {
   const graphId = options.definition.id;
   let released = false;
-  const releaseOld = (): void => {
+  const releaseOld = (): boolean => {
     // Another activation may still be running on this released graph. Its late
     // result must be routed through the reloaded graph before the executor is
     // disposed; disposal would unsubscribe that result.
     if (released || instantiated.hasPendingExecutions()) {
-      return;
+      return false;
     }
     released = true;
     try {
@@ -42,6 +43,7 @@ export function lateResultHook(
     } catch {
       // The late result is already applied; a failed unsubscribe is cleanup.
     }
+    return true;
   };
   if (honey === undefined) {
     return () => releaseOld();
@@ -54,15 +56,19 @@ export function lateResultHook(
     restoreHoney: true,
     allowBusySessions: true,
   };
-  return (nodeId, outcome) =>
-    handleLateResult(
-      context,
-      graphId,
-      () => reloadField(reloadOptions),
-      releaseOld,
-      nodeId,
-      outcome,
-    );
+  let queue: LateResultQueue | undefined;
+  queue = new LateResultQueue({
+    graphId,
+    context,
+    reload: () => reloadField(reloadOptions),
+    apply: (nodeId, outcome) => applyLateResultToLoaded(context, graphId, nodeId, outcome),
+    release: () => {
+      if (releaseOld()) {
+        queue?.dispose();
+      }
+    },
+  });
+  return (nodeId, outcome) => queue?.enqueue(nodeId, outcome);
 }
 
 /** One explicit binding per bound Bee; reloads reuse those exact sessions. */

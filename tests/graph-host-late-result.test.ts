@@ -15,6 +15,45 @@ import {
 
 const forager = { kind: 'forager', config: { connection: 'fake', prompt: '{{message}}' } };
 
+async function pendingOutcomeSurvivesReloadFailure(): Promise<void> {
+  const env = makeEnv();
+  const graphId = 'late-retry';
+  const honey = HoneyStore.forComposition(mkdtempSync(join(tmpdir(), 'wax-late-')), 'apiary', graphId);
+  const host = new LiveHiveHost({ registry: env.registry, honeyForGraph: () => honey });
+  const definition = fastDefinition(graphId, { a: forager, b: forager });
+  let failNextLoad = false;
+  const load = honey.load.bind(honey);
+  honey.load = () => {
+    if (failNextLoad) {
+      failNextLoad = false;
+      throw new Error('injected reload failure');
+    }
+    return load();
+  };
+
+  try {
+    env.adapter.holdSubmissions = true;
+    await host.loadGraph({ definition, bindings: allFresh(definition), project: env.project });
+    await host.trigger(graphId, 'a', { message: 'a' });
+    await host.trigger(graphId, 'b', { message: 'b' });
+    await env.adapter.waitForSubmit(2);
+    await host.unload(graphId);
+    failNextLoad = true;
+
+    env.adapter.releaseHeld(1);
+    env.adapter.releaseHeld(1);
+    await waitUntil(() => host.statusOf(graphId)?.rest === true, 'retried late results', 5_000);
+    assert.deepEqual([...host.outputsOf(graphId).keys()].sort(), ['a', 'b']);
+  } finally {
+    await host.dispose();
+    await env.workspace.stop();
+  }
+}
+
+test('a transient reload failure retries pending late outcomes', async () => {
+  await pendingOutcomeSurvivesReloadFailure();
+});
+
 for (const queue of [false, true]) {
   test(`late results from two active Bees survive unload (queue=${String(queue)})`, async () => {
     const env = makeEnv();

@@ -164,7 +164,7 @@ test('field.json v2 roundtrips an open assemble group and a closed tombstone', a
   // The restored tombstone still closes its key.
   await restored.runtime.admit('gather', { role: 'a', topic: 'closed', message: 'late' });
   await restored.runtime.settle();
-  assert.match(failureMessages(log.entries, 'gather')[0] ?? '', /group 'closed' is closed/);
+  assert.equal(failureMessages(log.entries, 'gather')[0], 'gather-input');
 });
 
 test('restore resumes accumulated batch queues and a later signal flushes them', async () => {
@@ -231,7 +231,7 @@ test('restore prunes tombstones past retention but keeps a recent key closed', a
 
   await restored.runtime.admit('gather', { role: 'a', topic: 'recent', message: 'late' });
   await restored.runtime.settle();
-  assert.match(failureMessages(log.entries, 'gather')[0] ?? '', /group 'recent' is closed/);
+  assert.equal(failureMessages(log.entries, 'gather')[0], 'gather-input');
 });
 
 test('restore fails closed when the saved gather state contradicts its config', () => {

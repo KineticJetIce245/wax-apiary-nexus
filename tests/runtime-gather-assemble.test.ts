@@ -30,6 +30,27 @@ function setup(definition: CompositionDefinition, options: Partial<RuntimeOption
   return { runtime, rec, log };
 }
 
+test('gather failure logs omit the group key and input body', async () => {
+  const secret = 'AUDIT-SYNTHETIC-BODY-74291';
+  const definition = gatherDefinition('gather-log-redaction', {
+    strategy: 'assemble',
+    groupBy: 'message',
+    types: {
+      x: { match: { path: 'tag', equals: 'x' }, count: 1, reads: ['tag'] },
+    },
+  });
+  const { runtime, log } = setup(definition);
+
+  await runtime.admit('gather', { message: secret, tag: 'x' });
+  await runtime.settle();
+  await runtime.admit('gather', { message: secret, tag: 'x' });
+  await runtime.settle();
+
+  assert.ok(failureMessages(log.entries, 'gather').length > 0);
+  assert.equal(JSON.stringify(log.entries).includes(secret), false);
+  assert.deepEqual(failureMessages(log.entries, 'gather'), ['gather-input']);
+});
+
 test('one type with count 2 emits one package and writes lastOutput', async () => {
   const definition = gatherDefinition('gather-single', {
     types: {
@@ -113,7 +134,7 @@ test('zero and multiple matcher hits are typed drops', async () => {
   );
   await noMatch.runtime.admit('gather', { role: 'x', message: 'x' });
   await noMatch.runtime.settle();
-  assert.match(failureMessages(noMatch.log.entries, 'gather')[0] ?? '', /matches no declared type/);
+  assert.equal(failureMessages(noMatch.log.entries, 'gather')[0], 'gather-input');
   assert.equal(noMatch.runtime.snapshot().nodes['gather']?.lastOutput, undefined);
   assert.equal(noMatch.runtime.snapshot().rest, true);
 
@@ -127,7 +148,7 @@ test('zero and multiple matcher hits are typed drops', async () => {
   );
   await ambiguous.runtime.admit('gather', { role: 'a', message: 'x' });
   await ambiguous.runtime.settle();
-  assert.match(failureMessages(ambiguous.log.entries, 'gather')[0] ?? '', /ambiguous/);
+  assert.equal(failureMessages(ambiguous.log.entries, 'gather')[0], 'gather-input');
   assert.equal(ambiguous.runtime.snapshot().nodes['gather']?.lastOutput, undefined);
 });
 
@@ -146,7 +167,7 @@ test('a full type queue drops the overflowing input and keeps the package intact
   await runtime.settle();
   await runtime.admit('gather', { role: 'a', message: 'a3' });
   await runtime.settle();
-  assert.match(failureMessages(log.entries, 'gather')[0] ?? '', /queue is full/);
+  assert.equal(failureMessages(log.entries, 'gather')[0], 'gather-input');
 
   await runtime.admit('gather', { role: 'b', message: 'b1' });
   await runtime.settle();
@@ -226,8 +247,8 @@ test('a missing or empty group key drops the input without touching the open gro
   await runtime.settle();
 
   const failures = failureMessages(log.entries, 'gather');
-  assert.match(failures[0] ?? '', /group key 'topic' is missing/);
-  assert.match(failures[1] ?? '', /must be a non-empty string/);
+  assert.equal(failures[0], 'rule-execution');
+  assert.equal(failures[1], 'rule-execution');
   const gather = runtime.snapshot().nodes['gather']?.gather;
   assert.equal(gather?.groups.length, 1);
   assert.deepEqual(gather?.groups[0]?.entries['a'], ['a']);
@@ -249,7 +270,7 @@ test('a missing read path drops the input and leaves the group incomplete', asyn
   await runtime.settle();
   await runtime.admit('gather', { role: 'b' });
   await runtime.settle();
-  assert.match(failureMessages(log.entries, 'gather')[0] ?? '', /missing read path 'message'/);
+  assert.equal(failureMessages(log.entries, 'gather')[0], 'gather-input');
   assert.equal(runtime.snapshot().nodes['gather']?.lastOutput, undefined);
   assert.equal(runtime.snapshot().rest, false);
 
@@ -272,7 +293,7 @@ test('a tombstone rejects a late input for a closed keyed group', async () => {
 
   await runtime.admit('gather', { role: 't', topic: 'k', message: 'late' });
   await runtime.settle();
-  assert.match(failureMessages(log.entries, 'gather')[0] ?? '', /group 'k' is closed/);
+  assert.equal(failureMessages(log.entries, 'gather')[0], 'gather-input');
   const gather = runtime.snapshot().nodes['gather']?.gather;
   assert.equal(gather?.groups.length, 0);
   assert.equal(gather?.tombstones.length, 1);
@@ -329,7 +350,7 @@ test('the tombstone record count is bounded to the default 64, keeping the newes
   // k1 is still closed and rejects its late input.
   await runtime.admit('gather', { role: 't', topic: 'k1', message: 'late' });
   await runtime.settle();
-  assert.match(failureMessages(log.entries, 'gather')[0] ?? '', /group 'k1' is closed/);
+  assert.equal(failureMessages(log.entries, 'gather')[0], 'gather-input');
 
   // k0 was forgotten, so it may open a new group again.
   await runtime.admit('gather', { role: 't', topic: 'k0', message: 'again' });
@@ -429,10 +450,7 @@ test('a keyed group rejects an entry beyond count before the group closes', asyn
   await runtime.admit('gather', { role: 'a', topic: 'k1', message: 'a3' });
   await runtime.settle();
 
-  assert.match(
-    failureMessages(log.entries, 'gather')[0] ?? '',
-    /already holds 2 'a' entries/,
-  );
+  assert.equal(failureMessages(log.entries, 'gather')[0], 'gather-input');
   const groups = runtime.snapshot().nodes['gather']?.gather?.groups ?? [];
   assert.deepEqual(
     groups.map((group) => group.key),
@@ -472,7 +490,7 @@ test('typeQueueMax bounds one type across every open keyed group', async () => {
   await runtime.admit('gather', { role: 'a', topic: 'k3', message: 'a3' });
   await runtime.settle();
 
-  assert.match(failureMessages(log.entries, 'gather')[0] ?? '', /queue is full/);
+  assert.equal(failureMessages(log.entries, 'gather')[0], 'gather-input');
   assert.deepEqual(
     (runtime.snapshot().nodes['gather']?.gather?.groups ?? []).map((group) => group.key),
     ['k1', 'k2'],

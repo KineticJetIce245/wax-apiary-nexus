@@ -4,6 +4,15 @@ import type {
   RuntimeLogFieldsSink,
 } from './log.js';
 import type { NodeDefinition, NodeId } from './types.js';
+import {
+  BeeIoError,
+  GatherInputError,
+  NotImplementedError,
+  RuleExecutionError,
+  SpreadEmitError,
+  ValueDropOverlapError,
+  ValuePathError,
+} from './errors.js';
 import { WorkerExecutionError } from './worker.js';
 import { workerLogFields } from './runtime-values.js';
 
@@ -50,9 +59,42 @@ export function logFailed(
     nodeKind: node.kind,
     outcome: 'failed',
     durationMs: now - startedAt,
-    error: error instanceof Error ? error.message : String(error),
+    error: safeErrorCode(error),
     ...(error instanceof WorkerExecutionError ? workerLogFields(error) : {}),
   });
+}
+
+/**
+ * Stable, body-free failure label for the composition log. Error messages may
+ * contain Value-derived keys or user code text; only a typed code belongs in
+ * the log.
+ */
+export function safeErrorCode(error: unknown): string {
+  if (error instanceof BeeIoError) {
+    return `bee-io:${error.code}`;
+  }
+  if (error instanceof GatherInputError) {
+    return 'gather-input';
+  }
+  if (error instanceof RuleExecutionError) {
+    return 'rule-execution';
+  }
+  if (error instanceof SpreadEmitError) {
+    return 'spread-invalid';
+  }
+  if (error instanceof ValuePathError) {
+    return 'invalid-value-path';
+  }
+  if (error instanceof ValueDropOverlapError) {
+    return 'drop-overlap';
+  }
+  if (error instanceof NotImplementedError) {
+    return 'not-implemented';
+  }
+  if (error instanceof WorkerExecutionError) {
+    return 'worker-failed';
+  }
+  return 'runtime-error';
 }
 
 /** Records an item dropped because its target was full (§9.2); never a body. */

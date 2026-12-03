@@ -199,7 +199,7 @@ test('typeQueueMax drops an overflowing input and the signal still flushes', asy
   await runtime.admit('gather', { role: 't', message: 'kept' });
   await runtime.admit('gather', { role: 't', message: 'dropped' });
   await runtime.settle();
-  assert.match(failureMessages(log.entries, 'gather')[0] ?? '', /queue is full/);
+  assert.equal(failureMessages(log.entries, 'gather')[0], 'gather-input');
   await runtime.admit('gather', flush);
   await runtime.settle();
   assert.deepEqual(runtime.snapshot().nodes['gather']?.lastOutput, { t: ['kept'] });
@@ -226,18 +226,9 @@ test('no-match, ambiguous and missing-read inputs are typed drops', async () => 
   await missingRead.runtime.admit('gather', { role: 't' });
   await missingRead.runtime.settle();
 
-  assert.match(
-    failureMessages(noMatch.log.entries, 'gather')[0] ?? '',
-    /matches no declared type/,
-  );
-  assert.match(
-    failureMessages(ambiguous.log.entries, 'gather')[0] ?? '',
-    /ambiguous/,
-  );
-  assert.match(
-    failureMessages(missingRead.log.entries, 'gather')[0] ?? '',
-    /missing read path 'message'/,
-  );
+  assert.equal(failureMessages(noMatch.log.entries, 'gather')[0], 'gather-input');
+  assert.equal(failureMessages(ambiguous.log.entries, 'gather')[0], 'gather-input');
+  assert.equal(failureMessages(missingRead.log.entries, 'gather')[0], 'gather-input');
 });
 
 test('batch has no tombstone and Rest is driven by the accumulated input', async () => {

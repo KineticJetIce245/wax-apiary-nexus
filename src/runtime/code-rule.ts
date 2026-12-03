@@ -28,8 +28,8 @@ export function assertCodeSyntax(code: string, path: string, issues: string[]): 
   }
   try {
     new Script(`${FUNCTION_PREFIX}${code}${FUNCTION_SUFFIX}`, { filename: FILENAME });
-  } catch (error) {
-    issues.push(`${path}: code has a syntax error (${errorMessage(error)})`);
+  } catch {
+    issues.push(`${path}: code has a syntax error`);
   }
 }
 
@@ -61,7 +61,7 @@ export function runCodeRule(code: string, value: Value, label: string): JsonValu
     const script = new Script(source, { filename: FILENAME });
     result = script.runInContext(context, { timeout: CODE_RULE_TIMEOUT_MS });
   } catch (error) {
-    throw new RuleExecutionError(`${label} code block failed: ${errorMessage(error)}`, {
+    throw new RuleExecutionError(`${label} code block failed`, {
       cause: error,
     });
   }
@@ -69,11 +69,4 @@ export function runCodeRule(code: string, value: Value, label: string): JsonValu
     throw new RuleExecutionError(`${label} code block returned undefined`);
   }
   return result as JsonValue;
-}
-
-function errorMessage(error: unknown): string {
-  if (error instanceof Error) {
-    return `${error.name}: ${error.message}`;
-  }
-  return String(error);
 }

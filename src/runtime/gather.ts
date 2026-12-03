@@ -75,7 +75,7 @@ function runAssemble(
   const key =
     config.groupBy === undefined ? undefined : evaluateGroupKey(config.groupBy, value, label);
   if (key !== undefined && gather.tombstones.some((tombstone) => tombstone.key === key)) {
-    throw new GatherInputError(`${label} group '${key}' is closed`);
+    throw new GatherInputError(`${label} group is closed`);
   }
   const typeName = matchOneType(config.types, value, label);
   const type = config.types[typeName];
@@ -226,7 +226,7 @@ function placeInGroup(
     }
     if (typeQueueLength(existing, typeName) >= count) {
       throw new GatherInputError(
-        `${label} keyed group '${key}' already holds ${String(count)} '${typeName}' entries`,
+        `${label} keyed group has no room for type '${typeName}'`,
       );
     }
     return existing;

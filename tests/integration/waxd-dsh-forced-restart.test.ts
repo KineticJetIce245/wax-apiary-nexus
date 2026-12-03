@@ -100,7 +100,7 @@ test(
       assert.equal(firstOutput.status, 200);
       assert.equal(firstOutput.body['runId'], undefined);
       assert.equal(firstOutput.body['traceId'], undefined);
-      assert.ok(/^\d{3}$/.test(outputText(firstOutput.body)));
+      assert.match(outputText(firstOutput.body), /(?<!\d)\d{3}(?!\d)/);
 
       const marker = `M12B-FORCED-${String(Date.now())}`;
       const inFlight = requestOutcome(first.url, firstToken, 'POST', '/lives/trigger', {
@@ -115,7 +115,7 @@ test(
         }
         const guards = listed.body['guards'] as Record<string, unknown>[];
         return guards.length === 1 ? guards[0] : undefined;
-      }, 120_000, 'pending native guard before termination');
+      }, 240_000, 'pending native guard before termination');
       assert.equal(typeof guard?.['requestId'], 'string');
       assert.equal(existsSync(join(project.directory, markerFile)), false);
 

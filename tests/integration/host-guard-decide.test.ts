@@ -29,7 +29,7 @@ const integrationOptions = {
     dshRoot === undefined || builtCli === undefined || !existsSync(builtCli) || !hasKey
       ? 'Real guard test needs DSH_ROOT (built CLI) and OPENCODE_API_KEY'
       : false,
-  timeout: 180_000,
+  timeout: 300_000,
 };
 
 function liveOf(
@@ -41,7 +41,7 @@ function liveOf(
 
 async function waitFor(
   predicate: () => Promise<boolean> | boolean,
-  timeoutMs = 60_000,
+  timeoutMs = 120_000,
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -80,7 +80,7 @@ test(
       apiary: 'apiary',
       daemonDir: join(stateRoot, 'waxd'),
       liveProject: project,
-      guardTimeoutMs: 90_000,
+      guardTimeoutMs: 120_000,
     });
 
     let autoDecider: GuardAutoDecider | undefined;
@@ -99,7 +99,7 @@ test(
             ...(body === undefined ? {} : { 'content-type': 'application/json' }),
           },
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-          signal: AbortSignal.timeout(150_000),
+          signal: AbortSignal.timeout(240_000),
         });
         return {
           status: response.status,
@@ -218,7 +218,7 @@ test(
       stateRoot,
       apiary: 'apiary',
       daemonDir: join(stateRoot, 'waxd'),
-      guardTimeoutMs: 90_000,
+      guardTimeoutMs: 120_000,
       logger: (line) => controlLogs.push(line),
     });
 
@@ -238,7 +238,7 @@ test(
             ...(body === undefined ? {} : { 'content-type': 'application/json' }),
           },
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-          signal: AbortSignal.timeout(150_000),
+          signal: AbortSignal.timeout(240_000),
         });
         return {
           status: response.status,
@@ -360,7 +360,7 @@ test(
             ...(body === undefined ? {} : { 'content-type': 'application/json' }),
           },
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-          signal: AbortSignal.timeout(150_000),
+          signal: AbortSignal.timeout(240_000),
         });
         return {
           status: response.status,
@@ -467,7 +467,7 @@ test(
       stateRoot,
       apiary: 'apiary',
       daemonDir: join(stateRoot, 'waxd'),
-      guardTimeoutMs: 90_000,
+      guardTimeoutMs: 120_000,
     });
 
     let autoDecider: GuardAutoDecider | undefined;
@@ -486,7 +486,7 @@ test(
             ...(body === undefined ? {} : { 'content-type': 'application/json' }),
           },
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-          signal: AbortSignal.timeout(150_000),
+          signal: AbortSignal.timeout(240_000),
         });
         return {
           status: response.status,

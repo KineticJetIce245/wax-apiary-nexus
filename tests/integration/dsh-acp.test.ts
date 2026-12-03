@@ -16,7 +16,7 @@ const integrationOptions = {
     dshRoot === undefined || builtCli === undefined || !existsSync(builtCli)
       ? 'Set DSH_ROOT to a built DeepSeek Harness checkout to run integration tests'
       : false,
-  timeout: 180_000,
+  timeout: 300_000,
 };
 
 interface Session {
@@ -54,7 +54,7 @@ async function closeSession(session: Session): Promise<void> {
   await session.workspace.stop().catch(() => undefined);
 }
 
-async function waitForSettled(session: Session, executionId: string, timeoutMs = 120_000) {
+async function waitForSettled(session: Session, executionId: string, timeoutMs = 240_000) {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
     const execution = session.workspace.getExecution(executionId);

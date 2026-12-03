@@ -106,6 +106,12 @@ export interface LoadGraphOptions {
    */
   readonly restoreHoney?: boolean;
   /**
+   * Reload-only: an explicit session that is still running its own late
+   * activation may be attached without submitting a new prompt. Normal loads
+   * leave this unset so a busy session is still rejected.
+   */
+  readonly allowBusySessions?: boolean;
+  /**
    * A dispatch graph: one request creates it, runs it and unloads it. It is a
    * normal loaded graph for trigger/output/unload, but the host never creates
    * a Honey store, catalog entry or `lives/` file for it. The caller must still

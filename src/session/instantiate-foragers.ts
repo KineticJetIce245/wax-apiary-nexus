@@ -13,8 +13,18 @@ import {
   SessionRegistry,
   type SessionRecord,
 } from './session-registry.js';
+import { SessionBindingUnavailableError } from './session-errors.js';
 import type { Conversation, Workspace } from './workspace.js';
 import { WorkspaceForagerExecutor } from './forager.js';
+import { sessionTarget } from './session-target.js';
+
+export { SessionBindingUnavailableError } from './session-errors.js';
+
+interface InstantiationTarget {
+  readonly workspace: Workspace;
+  readonly conversation?: Conversation;
+  readonly freshConversation?: () => Promise<Conversation>;
+}
 
 export interface InstantiateForagersOptions {
   readonly definition: CompositionDefinition;
@@ -37,6 +47,11 @@ export interface InstantiateForagersOptions {
    * before a session is created instead of silently degrading to `always`.
    */
   readonly bindingStore?: GraphBindingStore;
+  /**
+   * Reload-only: attach explicit sessions that are still completing their own
+   * late activation. The caller never submits a prompt while attaching.
+   */
+  readonly allowBusySessions?: boolean | undefined;
 }
 
 export interface InstantiatedForagers {
@@ -62,30 +77,6 @@ export class BindingValidationError extends Error {
       .join(', ');
     super(`Bindings are invalid (${String(issues.length)} issue(s)): ${summary}`);
     this.name = 'BindingValidationError';
-  }
-}
-
-/**
- * A validated session binding was gone or unusable by the time it was used. A
- * reused `fresh_once` session may also be busy; `busy` is reported here rather
- * than silently replacing or sharing the session.
- */
-export class SessionBindingUnavailableError extends Error {
-  constructor(
-    readonly nodeId: NodeId,
-    readonly sessionId: string,
-    readonly reason: 'unknown-session' | 'attach-failed' | 'missing-conversation' | 'busy',
-  ) {
-    const detail =
-      reason === 'unknown-session'
-        ? 'the session no longer exists'
-        : reason === 'attach-failed'
-          ? 'the session could not be reattached to its native conversation'
-          : reason === 'missing-conversation'
-            ? 'the session has no conversation in the workspace'
-            : 'the session is busy';
-    super(`Forager '${nodeId}' cannot bind session '${sessionId}': ${detail}`);
-    this.name = 'SessionBindingUnavailableError';
   }
 }
 
@@ -116,6 +107,7 @@ export async function instantiateForagers(
   const validation = validateBindings(definition, bindings, registry, {
     projectDirectory: project.directory,
     harnesses: registry.harnesses(),
+    allowBusySessions: options.allowBusySessions,
   });
   if (!validation.ok) {
     throw new BindingValidationError(validation.issues);
@@ -128,14 +120,7 @@ export async function instantiateForagers(
   const createdSessionIds: string[] = [];
   /** Node ids whose `fresh_once` mapping this call created. */
   const createdOnceNodes: NodeId[] = [];
-  const targets = new Map<
-    NodeId,
-    {
-      workspace: Workspace;
-      conversation?: Conversation;
-      freshConversation?: () => Promise<Conversation>;
-    }
-  >();
+  const targets = new Map<NodeId, InstantiationTarget>();
   const sessions = new Map<NodeId, SessionRecord>();
   const executors = new Map<NodeId, WorkspaceForagerExecutor>();
 
@@ -152,34 +137,17 @@ export async function instantiateForagers(
       }
 
       if (binding.kind === 'session') {
-        let record: SessionRecord;
-        try {
-          // Lazily reattach a hydrated record. An already attached session is
-          // returned without a second native resume.
-          record = await registry.ensureAttached(binding.sessionId);
-        } catch (error) {
-          if (error instanceof SessionNotFoundError) {
-            throw new SessionBindingUnavailableError(
-              node.id,
-              binding.sessionId,
-              'unknown-session',
-            );
-          }
-          // A typed attach failure is expected; a raw resume failure from a
-          // custom registry is still an attach failure for the binding layer.
-          throw new SessionBindingUnavailableError(node.id, binding.sessionId, 'attach-failed');
-        }
-        const nodeWorkspace = requireBindingWorkspace(registry, node.id, record.harness);
-        const conversation = nodeWorkspace.getConversation(record.sessionId);
-        if (conversation === undefined) {
-          throw new SessionBindingUnavailableError(
-            node.id,
-            binding.sessionId,
-            'missing-conversation',
-          );
-        }
-        targets.set(node.id, { workspace: nodeWorkspace, conversation });
-        sessions.set(node.id, record);
+        targets.set(
+          node.id,
+          await sessionTarget({
+            nodeId: node.id,
+            binding,
+            registry,
+            sessions,
+            workspaceFor: (nodeId, harness) =>
+              requireBindingWorkspace(registry, nodeId, harness),
+          }),
+        );
         continue;
       }
 
@@ -187,26 +155,19 @@ export async function instantiateForagers(
       const workspace = requireBindingWorkspace(registry, node.id, harness);
       const mode = binding.mode ?? 'always';
       if (mode === 'activation') {
-        const freshConversation = async (): Promise<Conversation> => {
-          const created = await registry.create(project, {
-            ...freshMetadata(binding),
+        targets.set(
+          node.id,
+          activationTarget({
+            nodeId: node.id,
+            binding,
             harness,
-          });
-          createdSessionIds.push(created.sessionId);
-          const conversation = workspace.getConversation(created.sessionId);
-          if (conversation === undefined) {
-            throw new SessionBindingUnavailableError(
-              node.id,
-              created.sessionId,
-              'missing-conversation',
-            );
-          }
-          // The latest activation session is the one a late result/reload must
-          // resume; it is not persisted as a stable binding.
-          sessions.set(node.id, created);
-          return conversation;
-        };
-        targets.set(node.id, { workspace, freshConversation });
+            workspace,
+            registry,
+            project,
+            sessions,
+            createdSessionIds,
+          }),
+        );
         continue;
       }
       if (mode === 'once') {
@@ -328,16 +289,7 @@ export async function instantiateForagers(
     }
 
     for (const [nodeId, target] of targets) {
-      executors.set(
-        nodeId,
-        new WorkspaceForagerExecutor({
-          workspace: target.workspace,
-          ...(target.conversation === undefined ? {} : { conversation: target.conversation }),
-          ...(target.freshConversation === undefined
-            ? {}
-            : { freshConversation: target.freshConversation }),
-        }),
-      );
+      executors.set(nodeId, executorFor(target));
     }
 
     const routing = new RoutingForagerExecutor({ executors });
@@ -433,6 +385,50 @@ function hasPendingExecutions(
     }
   }
   return false;
+}
+
+interface ActivationTargetOptions {
+  readonly nodeId: NodeId;
+  readonly binding: Extract<ForagerBinding, { kind: 'fresh' }>;
+  readonly harness: string;
+  readonly workspace: Workspace;
+  readonly registry: SessionRegistry;
+  readonly project: Project;
+  readonly sessions: Map<NodeId, SessionRecord>;
+  readonly createdSessionIds: string[];
+}
+
+function activationTarget(options: ActivationTargetOptions): InstantiationTarget {
+  return {
+    workspace: options.workspace,
+    freshConversation: async () => {
+      const created = await options.registry.create(options.project, {
+        ...freshMetadata(options.binding),
+        harness: options.harness,
+      });
+      options.createdSessionIds.push(created.sessionId);
+      const conversation = options.workspace.getConversation(created.sessionId);
+      if (conversation === undefined) {
+        throw new SessionBindingUnavailableError(
+          options.nodeId,
+          created.sessionId,
+          'missing-conversation',
+        );
+      }
+      options.sessions.set(options.nodeId, created);
+      return conversation;
+    },
+  };
+}
+
+function executorFor(target: InstantiationTarget): WorkspaceForagerExecutor {
+  return new WorkspaceForagerExecutor({
+    workspace: target.workspace,
+    ...(target.conversation === undefined ? {} : { conversation: target.conversation }),
+    ...(target.freshConversation === undefined
+      ? {}
+      : { freshConversation: target.freshConversation }),
+  });
 }
 
 /** Reusing a busy session is only safe when its adapter owns a prompt FIFO. */

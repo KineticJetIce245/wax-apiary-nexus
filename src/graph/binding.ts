@@ -1,6 +1,8 @@
 import type { CompositionDefinition } from '../runtime/types.js';
 import { sameProjectPath } from '../storage/conversation-store.js';
 
+const FRESH_MODES: ReadonlySet<unknown> = new Set(['once', 'always', 'activation']);
+
 /**
  * How a `fresh` binding treats its session.
  *
@@ -93,6 +95,11 @@ export interface BindingContext {
    * against their own record instead.
    */
   readonly harnesses?: readonly string[];
+  /**
+   * Reload-only escape for an explicit session that is still running its own
+   * late activation. No new prompt is submitted while attaching.
+   */
+  readonly allowBusySessions?: boolean | undefined;
 }
 
 export interface BindingValidation {
@@ -289,7 +296,7 @@ function validateSessionBinding(
     });
   }
 
-  if (isBusyWithoutAdmissionQueue(lookup, sessionId)) {
+  if (shouldRejectBusySession(lookup, sessionId, context)) {
     issues.push({
       code: 'busy-session',
       message: `session '${sessionId}' bound by forager '${nodeId}' is busy`,
@@ -297,6 +304,14 @@ function validateSessionBinding(
       sessionId,
     });
   }
+}
+
+function shouldRejectBusySession(
+  lookup: BindingLookup,
+  sessionId: string,
+  context: BindingContext | undefined,
+): boolean {
+  return context?.allowBusySessions !== true && isBusyWithoutAdmissionQueue(lookup, sessionId);
 }
 
 /** A busy session is usable only when its adapter owns a prompt FIFO. */
@@ -311,7 +326,7 @@ function validateFreshMetadata(
   context: BindingContext | undefined,
 ): void {
   const mode = binding['mode'];
-  if (mode !== undefined && mode !== 'once' && mode !== 'always' && mode !== 'activation') {
+  if (mode !== undefined && !FRESH_MODES.has(mode)) {
     issues.push({
       code: 'invalid-fresh',
       message: `forager '${nodeId}' fresh binding mode must be 'once', 'always' or 'activation'`,

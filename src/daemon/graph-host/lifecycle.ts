@@ -252,8 +252,8 @@ async function loadGraphLocked(
       ...(defaultHarness === undefined ? {} : { defaultHarness }),
       project: options.project,
       ...(context.bindingStore === undefined ? {} : { bindingStore: context.bindingStore }),
+      allowBusySessions: options.allowBusySessions,
     });
-
     // A dispose may have started while instantiation was in flight. The
     // graph must not become reachable after the host was disposed.
     if (context.disposed) {

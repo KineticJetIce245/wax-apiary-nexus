@@ -30,7 +30,10 @@ export function lateResultHook(
   const graphId = options.definition.id;
   let released = false;
   const releaseOld = (): void => {
-    if (released) {
+    // Another activation may still be running on this released graph. Its late
+    // result must be routed through the reloaded graph before the executor is
+    // disposed; disposal would unsubscribe that result.
+    if (released || instantiated.hasPendingExecutions()) {
       return;
     }
     released = true;
@@ -49,6 +52,7 @@ export function lateResultHook(
     project: options.project,
     ...(options.idleTtlMs === undefined ? {} : { idleTtlMs: options.idleTtlMs }),
     restoreHoney: true,
+    allowBusySessions: true,
   };
   return (nodeId, outcome) =>
     handleLateResult(

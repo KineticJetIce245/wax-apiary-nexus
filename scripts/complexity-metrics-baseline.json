@@ -70,12 +70,6 @@
       "publicMethods": 16,
       "constructorDependencies": 2
     },
-    "src/b/live-hive-service.ts::function bindingsFor": {
-      "lines": 30,
-      "cyclomatic": 14,
-      "nesting": 2,
-      "parameters": 2
-    },
     "src/b/schedule-validation.ts::function parseScheduleItem": {
       "lines": 38,
       "cyclomatic": 12,
@@ -262,7 +256,7 @@
     },
     "src/graph/binding.ts::function validateFreshMetadata": {
       "lines": 46,
-      "cyclomatic": 13,
+      "cyclomatic": 12,
       "nesting": 2,
       "parameters": 4
     },
@@ -356,8 +350,8 @@
       "parameters": 2
     },
     "src/session/instantiate-foragers.ts::function instantiateForagers": {
-      "lines": 256,
-      "cyclomatic": 35,
+      "lines": 250,
+      "cyclomatic": 33,
       "nesting": 7,
       "parameters": 1
     },
@@ -480,7 +474,7 @@
       "nesting": 1,
       "parameters": 1
     },
-    "tests/control-server-graph.test.ts::arrow <anonymous@370>": {
+    "tests/control-server-graph.test.ts::arrow <anonymous@371>": {
       "lines": 97,
       "cyclomatic": 3,
       "nesting": 1,
@@ -540,14 +534,14 @@
       "nesting": 1,
       "parameters": 1
     },
-    "tests/control-server-session.test.ts::arrow <anonymous@291>": {
+    "tests/control-server-session.test.ts::arrow <anonymous@289>": {
       "lines": 75,
       "cyclomatic": 3,
       "nesting": 0,
       "parameters": 1
     },
     "tests/control-server-session.test.ts::arrow <anonymous@66>": {
-      "lines": 137,
+      "lines": 136,
       "cyclomatic": 4,
       "nesting": 1,
       "parameters": 1

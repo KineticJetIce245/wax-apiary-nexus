@@ -167,9 +167,16 @@ export class RecordingAdapter implements HarnessAdapter {
     }
   }
 
-  releaseHeld(): void {
-    const pending = [...this.held.values()];
-    this.held.clear();
+  /**
+   * Release held submissions. The optional count releases the oldest N; the
+   * default releases all. This lets a test complete two active Bees out of
+   * order without reaching into the private map.
+   */
+  releaseHeld(count = Number.POSITIVE_INFINITY): void {
+    const pending = [...this.held.values()].slice(0, count);
+    for (const execution of pending) {
+      this.held.delete(execution.executionId);
+    }
     for (const execution of pending) {
       this.finish(execution.nativeId, execution.executionId, execution.prompt);
     }

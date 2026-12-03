@@ -104,7 +104,7 @@ test('fromCompositionDefinition preserves node/edge ids and session bindings', (
     connection: 'codex',
     prompt: 'left',
   });
-  assert.equal(live.bees['right']?.sessionMode, 'always_fresh');
+  assert.equal(live.bees['right']?.sessionMode, undefined);
   assert.equal(live.bees['right']?.config['connection'], 'dsh');
 });
 

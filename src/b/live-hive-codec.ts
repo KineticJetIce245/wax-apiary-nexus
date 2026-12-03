@@ -279,7 +279,15 @@ function importBinding(
   if (binding.harness !== undefined) {
     config['connection'] = binding.harness;
   }
-  return (binding.mode ?? 'always') === 'once' ? 'fresh_once' : 'always_fresh';
+  if (binding.mode === 'once') {
+    return 'fresh_once';
+  }
+  if (binding.mode === 'activation') {
+    return 'always_fresh';
+  }
+  // `always` (and an absent mode) is the historical per-load fresh binding;
+  // an absent sessionMode preserves that in the B layer.
+  return undefined;
 }
 
 export function toGraphBindings(live: LiveHive): GraphBindings {

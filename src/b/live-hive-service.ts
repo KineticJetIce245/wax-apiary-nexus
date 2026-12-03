@@ -6,7 +6,7 @@ import { assertValue } from '../runtime/index.js';
 import type { SessionRegistry } from '../session/session-registry.js';
 import type { HoneyStore } from '../storage/honey.js';
 import { DispatchService } from './dispatch-service.js';
-import type { HiveTemplate, LiveHive, SessionParams } from './types.js';
+import type { Bee, HiveTemplate, LiveHive, SessionParams } from './types.js';
 import { LiveHiveReadService } from './live-hive-read.js';
 import { LiveHiveRepository } from './live-hive-repository.js';
 import { toCompositionDefinition } from './live-hive-codec.js';
@@ -348,17 +348,7 @@ function bindingsFor(live: LiveHive, defaults?: LiveHiveOverrides): GraphBinding
     const explicitMode = bee.sessionMode;
     const params = defaults?.[beeId] ?? {};
     if (explicitMode === 'always_fresh') {
-      const connection = bee.config['connection'];
-      const inferred =
-        connection === 'codex' || connection === 'dsh' ? connection : undefined;
-      const harness = params.harness ?? inferred;
-      bindings[beeId] = {
-        kind: 'fresh',
-        mode: 'activation',
-        ...(harness === undefined ? {} : { harness }),
-        ...(params.model === undefined ? {} : { model: params.model }),
-        ...(params.reasoning === undefined ? {} : { reasoning: params.reasoning }),
-      };
+      bindings[beeId] = freshBinding(bee, params, 'activation');
       continue;
     }
     const sessionId = live.bindings[beeId];
@@ -369,19 +359,31 @@ function bindingsFor(live: LiveHive, defaults?: LiveHiveOverrides): GraphBinding
     if (explicitMode === 'reuse') {
       throw new LiveHiveServiceError('conflict', `forager '${beeId}' has no session binding`);
     }
-    const connection = bee.config['connection'];
-    const inferred =
-      connection === 'codex' || connection === 'dsh' ? connection : undefined;
-    const harness = params.harness ?? inferred;
-    bindings[beeId] = {
-      kind: 'fresh',
-      mode: explicitMode === 'fresh_once' ? 'once' : 'activation',
-      ...(harness === undefined ? {} : { harness }),
-      ...(params.model === undefined ? {} : { model: params.model }),
-      ...(params.reasoning === undefined ? {} : { reasoning: params.reasoning }),
-    };
+    bindings[beeId] = freshBinding(
+      bee,
+      params,
+      explicitMode === 'fresh_once' ? 'once' : 'always',
+    );
   }
   return bindings;
+}
+
+function freshBinding(
+  bee: Bee,
+  params: SessionParams,
+  mode: 'once' | 'always' | 'activation',
+): ForagerBinding {
+  const connection = bee.config['connection'];
+  const inferred =
+    connection === 'codex' || connection === 'dsh' ? connection : undefined;
+  const harness = params.harness ?? inferred;
+  return {
+    kind: 'fresh',
+    mode,
+    ...(harness === undefined ? {} : { harness }),
+    ...(params.model === undefined ? {} : { model: params.model }),
+    ...(params.reasoning === undefined ? {} : { reasoning: params.reasoning }),
+  };
 }
 
 function resolveProject(

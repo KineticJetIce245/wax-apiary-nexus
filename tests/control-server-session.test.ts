@@ -86,14 +86,13 @@ test('session list exposes routing metadata and close refuses busy or bound sess
   assert.equal(env.workspace.isConversationBusy(busy.sessionId), true);
 
   const definition = foragerDefinition('sessions-graph', 'run {{message}}');
+  const boundRecord = await env.registry.create(env.project, { displayName: 'bound' });
   const loaded = await bLoad(info.url, token, {
     definition,
-    bindings: { only: { kind: 'fresh' } },
+    bindings: { only: { kind: 'session', sessionId: boundRecord.sessionId } },
     project: env.project,
   });
   assert.equal(loaded.status, 200);
-  const boundRecord = env.registry.list().find((record) => record.nativeId === 'native-3');
-  assert.ok(boundRecord !== undefined);
 
   const list = await getJson(info.url, token, '/sessions');
   assert.equal(list.status, 200);
@@ -239,14 +238,13 @@ test('an unloaded graph leaves its session listable and closable', async (t) => 
   const { info, token } = running;
 
   const definition = foragerDefinition('retained-session', 'run {{message}}');
+  const session = await env.registry.create(env.project);
   const load = await bLoad(info.url, token, {
     definition,
-    bindings: { only: { kind: 'fresh' } },
+    bindings: { only: { kind: 'session', sessionId: session.sessionId } },
     project: env.project,
   });
   assert.equal(load.status, 200);
-  const session = env.registry.list()[0];
-  assert.ok(session !== undefined);
   assert.equal(adapter.closedNativeIds.length, 0);
 
   const unload = await bUnload(info.url, token, 'retained-session');
@@ -307,14 +305,14 @@ test('POST /sessions/sweep closes orphan idle sessions but never bound or busy o
   const idle = await env.registry.create(env.project);
 
   const definition = foragerDefinition('session-sweep-graph', 'run {{message}}');
+  const bound = await env.registry.create(env.project);
+  assert.equal(bound.nativeId, 'native-3');
   const loaded = await bLoad(info.url, token, {
     definition,
-    bindings: { only: { kind: 'fresh' } },
+    bindings: { only: { kind: 'session', sessionId: bound.sessionId } },
     project: env.project,
   });
   assert.equal(loaded.status, 200);
-  const bound = env.registry.list().find((record) => record.nativeId === 'native-3');
-  assert.ok(bound !== undefined);
 
   // Nothing is idle long enough yet: every session is skipped.
   clock.advance(500);

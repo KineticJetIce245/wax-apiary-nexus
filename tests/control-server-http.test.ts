@@ -191,7 +191,7 @@ test('invalid live objects and projects are rejected without creating sessions',
 
   const missingProjectDirectory = await bLoad(info.url, token, {
     definition: foragerDefinition('bad-project', 'bad {{message}}'),
-    bindings: { only: { kind: 'fresh' } },
+    bindings: { only: { kind: 'fresh', mode: 'once' } },
     project: {
       id: 'missing-project',
       directory: join(env.stateRoot, 'does-not-exist'),

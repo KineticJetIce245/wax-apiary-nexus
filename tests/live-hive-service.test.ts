@@ -184,15 +184,12 @@ test('LiveHiveService compose/instantiate uses template defaults and creates ses
     )['schedules'],
     template.schedules,
   );
-  assert.equal(harness.registry.list().length, 1);
+  assert.equal(harness.registry.list().length, 3);
   const draft = harness.registry.list().find((record) => record.model === 'override-model');
   assert.ok(draft !== undefined);
   assert.equal(harness.host.statusOf('instantiated')?.rest, true);
   await triggerNow(harness.host, harness.service, 'instantiated', 'draft', 'x');
   assert.equal(harness.host.statusOf('instantiated')?.rest, true);
-  // review/done are unbound always_fresh bees: their sessions appear on the
-  // activation, not on load.
-  assert.equal(harness.registry.list().length, 3);
 });
 
 test('LiveHiveService migrate replaces structure explicitly without LiveHive-copy semantics', async (t) => {

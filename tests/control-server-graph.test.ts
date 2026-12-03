@@ -305,9 +305,10 @@ test('unknown graphs return 404 and a duplicate load returns 409 with current st
   assert.equal(unknownUnload.status, 404);
 
   const definition = foragerDefinition('dup', 'dup {{message}}');
+  const session = await env.registry.create(env.project);
   const body = {
     definition,
-    bindings: { only: { kind: 'fresh' } },
+    bindings: { only: { kind: 'session', sessionId: session.sessionId } },
     project: env.project,
   };
   const first = await bLoad(info.url, token, body);

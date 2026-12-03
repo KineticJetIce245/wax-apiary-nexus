@@ -61,7 +61,7 @@ export function runCodeRule(code: string, value: Value, label: string): JsonValu
     const script = new Script(source, { filename: FILENAME });
     result = script.runInContext(context, { timeout: CODE_RULE_TIMEOUT_MS });
   } catch (error) {
-    throw new RuleExecutionError(`${label} code block failed`, {
+    throw new RuleExecutionError(`${label} code block failed: ${errorMessage(error)}`, {
       cause: error,
     });
   }
@@ -69,4 +69,11 @@ export function runCodeRule(code: string, value: Value, label: string): JsonValu
     throw new RuleExecutionError(`${label} code block returned undefined`);
   }
   return result as JsonValue;
+}
+
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) {
+    return `${error.name}: ${error.message}`;
+  }
+  return String(error);
 }

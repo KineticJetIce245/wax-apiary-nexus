@@ -184,12 +184,15 @@ test('LiveHiveService compose/instantiate uses template defaults and creates ses
     )['schedules'],
     template.schedules,
   );
-  assert.equal(harness.registry.list().length, 3);
+  assert.equal(harness.registry.list().length, 1);
   const draft = harness.registry.list().find((record) => record.model === 'override-model');
   assert.ok(draft !== undefined);
   assert.equal(harness.host.statusOf('instantiated')?.rest, true);
   await triggerNow(harness.host, harness.service, 'instantiated', 'draft', 'x');
   assert.equal(harness.host.statusOf('instantiated')?.rest, true);
+  // review/done are unbound always_fresh bees: their sessions appear on the
+  // activation, not on load.
+  assert.equal(harness.registry.list().length, 3);
 });
 
 test('LiveHiveService migrate replaces structure explicitly without LiveHive-copy semantics', async (t) => {
@@ -241,6 +244,35 @@ test('LiveHiveService rejects invalid, unknown and unsafe live inputs', async (t
     harness.service.new({ ...simpleLiveHive(), liveId: '../escape' } as LiveHive),
     LiveHiveServiceError,
   );
+});
+
+test('always_fresh creates a new session per activation and persists no binding', async (t) => {
+  const harness = setup(t);
+  const liveId = 'always-fresh';
+  const live: LiveHive = {
+    schemaVersion: 1,
+    liveId,
+    bees: {
+      only: {
+        kind: 'forager',
+        config: { connection: 'fake', prompt: 'run {{message}}' },
+        outgoing: [],
+        sessionMode: 'always_fresh',
+      },
+    },
+    beelines: {},
+    bindings: {},
+  };
+  await harness.service.new(live);
+  await triggerNow(harness.host, harness.service, liveId, 'only', 'first');
+  await triggerNow(harness.host, harness.service, liveId, 'only', 'second');
+
+  assert.equal(harness.adapter.displayNames.length, 2);
+  assert.equal(harness.adapter.prompts.length, 2);
+  const persisted = JSON.parse(
+    readFileSync(join(harness.root, 'lives', liveId, 'live.json'), 'utf8'),
+  ) as LiveHive;
+  assert.deepEqual(persisted.bindings, {});
 });
 
 test('trigger lazy-loads an unloaded live when live.json and Honey exist', async (t) => {

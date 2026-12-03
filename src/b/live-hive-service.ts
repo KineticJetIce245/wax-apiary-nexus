@@ -323,6 +323,11 @@ function syncBindings(
     if (bee.kind !== 'forager') {
       continue;
     }
+    // An explicit always_fresh mode owns the session choice: no stable binding.
+    // An absent sessionMode keeps the historical explicit-binding behavior.
+    if (bee.sessionMode === 'always_fresh') {
+      continue;
+    }
     const sessionId = loaded.get(beeId) ?? live.bindings[beeId];
     if (sessionId !== undefined) {
       bindings[beeId] = sessionId;
@@ -340,23 +345,37 @@ function bindingsFor(live: LiveHive, defaults?: LiveHiveOverrides): GraphBinding
     if (bee.kind !== 'forager') {
       continue;
     }
+    const explicitMode = bee.sessionMode;
+    const params = defaults?.[beeId] ?? {};
+    if (explicitMode === 'always_fresh') {
+      const connection = bee.config['connection'];
+      const inferred =
+        connection === 'codex' || connection === 'dsh' ? connection : undefined;
+      const harness = params.harness ?? inferred;
+      bindings[beeId] = {
+        kind: 'fresh',
+        mode: 'activation',
+        ...(harness === undefined ? {} : { harness }),
+        ...(params.model === undefined ? {} : { model: params.model }),
+        ...(params.reasoning === undefined ? {} : { reasoning: params.reasoning }),
+      };
+      continue;
+    }
     const sessionId = live.bindings[beeId];
     if (sessionId !== undefined) {
       bindings[beeId] = { kind: 'session', sessionId };
       continue;
     }
-    const mode = bee.sessionMode ?? 'always_fresh';
-    if (mode === 'reuse') {
+    if (explicitMode === 'reuse') {
       throw new LiveHiveServiceError('conflict', `forager '${beeId}' has no session binding`);
     }
-    const params = defaults?.[beeId] ?? {};
     const connection = bee.config['connection'];
     const inferred =
       connection === 'codex' || connection === 'dsh' ? connection : undefined;
     const harness = params.harness ?? inferred;
     bindings[beeId] = {
       kind: 'fresh',
-      ...(mode === 'fresh_once' ? { mode: 'once' } : {}),
+      mode: explicitMode === 'fresh_once' ? 'once' : 'activation',
       ...(harness === undefined ? {} : { harness }),
       ...(params.model === undefined ? {} : { model: params.model }),
       ...(params.reasoning === undefined ? {} : { reasoning: params.reasoning }),

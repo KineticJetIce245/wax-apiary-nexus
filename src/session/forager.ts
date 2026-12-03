@@ -29,7 +29,13 @@ export type ApprovalHandler = (request: ApprovalRequest) => Promise<ApprovalDeci
 
 export interface WorkspaceForagerOptions {
   readonly workspace: Workspace;
-  readonly conversation: Conversation;
+  /** A fixed conversation for session bindings and per-load fresh bindings. */
+  readonly conversation?: Conversation;
+  /**
+   * Creates one conversation per activation. Mutually exclusive with
+   * `conversation`; B-layer `always_fresh` uses this mode.
+   */
+  readonly freshConversation?: () => Promise<Conversation>;
   /**
    * Called for every approval request. Without a handler the bridge rejects
    * (or cancels), so an approval is never granted automatically.
@@ -68,7 +74,8 @@ export class ForagerExecutionError extends Error {
  */
 export class WorkspaceForagerExecutor implements NodeExecutor {
   private readonly workspace: Workspace;
-  private readonly conversation: Conversation;
+  private conversation: Conversation | undefined;
+  private readonly freshConversation: (() => Promise<Conversation>) | undefined;
   private readonly onApproval: ApprovalHandler | undefined;
   private readonly terminals = new Map<string, Execution>();
   private readonly waiters = new Map<string, (execution: Execution) => void>();
@@ -89,7 +96,11 @@ export class WorkspaceForagerExecutor implements NodeExecutor {
 
   constructor(options: WorkspaceForagerOptions) {
     this.workspace = options.workspace;
+    if ((options.conversation === undefined) === (options.freshConversation === undefined)) {
+      throw new Error('WorkspaceForagerExecutor requires exactly one conversation source');
+    }
     this.conversation = options.conversation;
+    this.freshConversation = options.freshConversation;
     this.onApproval = options.onApproval;
     this.unsubscribe = this.workspace.onEvent((event) => {
       this.handleEvent(event);
@@ -134,6 +145,9 @@ export class WorkspaceForagerExecutor implements NodeExecutor {
     this.activeContext = context;
     this.activeExecutions += 1;
     try {
+      if (this.freshConversation !== undefined) {
+        this.conversation = await this.freshConversation();
+      }
       const submitted = await this.submitPrompt(node, prompt, attachments);
       const settled = await this.waitForTerminal(submitted.id);
       if (settled.state === 'completed') {
@@ -153,6 +167,13 @@ export class WorkspaceForagerExecutor implements NodeExecutor {
     }
   }
 
+  private requireConversation(): Conversation {
+    if (this.conversation === undefined) {
+      throw new Error('WorkspaceForagerExecutor has no active conversation');
+    }
+    return this.conversation;
+  }
+
   private async submitPrompt(
     node: ForagerNode,
     prompt: string,
@@ -160,7 +181,8 @@ export class WorkspaceForagerExecutor implements NodeExecutor {
   ): Promise<Execution> {
     this.pendingSubmissions += 1;
     try {
-      const submitted = await this.workspace.submit(this.conversation.id, prompt, attachments);
+      const conversation = this.requireConversation();
+      const submitted = await this.workspace.submit(conversation.id, prompt, attachments);
       // A native adapter may emit the terminal state before `submit()`
       // resolves. That handler already released the id; re-adding it here would
       // let a late approval for the settled execution be adopted.
@@ -173,7 +195,7 @@ export class WorkspaceForagerExecutor implements NodeExecutor {
       if (error instanceof ConversationBusyError) {
         // Another caller holds the same native conversation: a session-level
         // busy outcome, not a failed execution.
-        throw new SessionBusyError(this.conversation.id);
+        throw new SessionBusyError(this.requireConversation().id);
       }
       throw new ForagerExecutionError(node.id, 'failed', messageOf(error), { cause: error });
     } finally {
@@ -203,7 +225,7 @@ export class WorkspaceForagerExecutor implements NodeExecutor {
     const execution = this.workspace.getExecution(event.executionId);
     if (
       execution === undefined ||
-      execution.conversationId !== this.conversation.id ||
+      execution.conversationId !== this.conversation?.id ||
       !this.isAdoptable(execution.id)
     ) {
       return;
@@ -259,7 +281,7 @@ export class WorkspaceForagerExecutor implements NodeExecutor {
       executionId,
       summary: request.summary,
       options: request.options.map((option) => option.kind),
-      sessionId: this.conversation.id,
+      ...(this.conversation === undefined ? {} : { sessionId: this.conversation.id }),
     };
     const handler = this.onApproval;
     const decide =

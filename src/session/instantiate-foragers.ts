@@ -128,7 +128,14 @@ export async function instantiateForagers(
   const createdSessionIds: string[] = [];
   /** Node ids whose `fresh_once` mapping this call created. */
   const createdOnceNodes: NodeId[] = [];
-  const targets = new Map<NodeId, { workspace: Workspace; conversation: Conversation }>();
+  const targets = new Map<
+    NodeId,
+    {
+      workspace: Workspace;
+      conversation?: Conversation;
+      freshConversation?: () => Promise<Conversation>;
+    }
+  >();
   const sessions = new Map<NodeId, SessionRecord>();
   const executors = new Map<NodeId, WorkspaceForagerExecutor>();
 
@@ -179,6 +186,29 @@ export async function instantiateForagers(
       const harness = resolveFreshHarness(node.id, binding, options, registry);
       const workspace = requireBindingWorkspace(registry, node.id, harness);
       const mode = binding.mode ?? 'always';
+      if (mode === 'activation') {
+        const freshConversation = async (): Promise<Conversation> => {
+          const created = await registry.create(project, {
+            ...freshMetadata(binding),
+            harness,
+          });
+          createdSessionIds.push(created.sessionId);
+          const conversation = workspace.getConversation(created.sessionId);
+          if (conversation === undefined) {
+            throw new SessionBindingUnavailableError(
+              node.id,
+              created.sessionId,
+              'missing-conversation',
+            );
+          }
+          // The latest activation session is the one a late result/reload must
+          // resume; it is not persisted as a stable binding.
+          sessions.set(node.id, created);
+          return conversation;
+        };
+        targets.set(node.id, { workspace, freshConversation });
+        continue;
+      }
       if (mode === 'once') {
         // The precheck above guarantees a store for every fresh_once binding.
         if (bindingStore === undefined) {
@@ -302,7 +332,10 @@ export async function instantiateForagers(
         nodeId,
         new WorkspaceForagerExecutor({
           workspace: target.workspace,
-          conversation: target.conversation,
+          ...(target.conversation === undefined ? {} : { conversation: target.conversation }),
+          ...(target.freshConversation === undefined
+            ? {}
+            : { freshConversation: target.freshConversation }),
         }),
       );
     }

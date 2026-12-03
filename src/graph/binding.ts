@@ -2,13 +2,15 @@ import type { CompositionDefinition } from '../runtime/types.js';
 import { sameProjectPath } from '../storage/conversation-store.js';
 
 /**
- * How a `fresh` binding treats its session across unload/reload.
+ * How a `fresh` binding treats its session.
  *
  * `always` is the original behavior: every load creates a new session and
  * nothing is retained. `once` creates the first session, records it in the
  * resolved bindings store, and reuses it until that store is removed.
+ * `activation` creates a new session for every Bee activation; reload keeps
+ * the session bound to the activation that is still running.
  */
-export type FreshMode = 'once' | 'always';
+export type FreshMode = 'once' | 'always' | 'activation';
 
 /**
  * How one forager node obtains its native conversation. `session` reuses an
@@ -309,10 +311,10 @@ function validateFreshMetadata(
   context: BindingContext | undefined,
 ): void {
   const mode = binding['mode'];
-  if (mode !== undefined && mode !== 'once' && mode !== 'always') {
+  if (mode !== undefined && mode !== 'once' && mode !== 'always' && mode !== 'activation') {
     issues.push({
       code: 'invalid-fresh',
-      message: `forager '${nodeId}' fresh binding mode must be 'once' or 'always'`,
+      message: `forager '${nodeId}' fresh binding mode must be 'once', 'always' or 'activation'`,
       nodeId,
     });
   }

@@ -670,10 +670,12 @@ GET  /health                    health metadata
   already settled 409 `conflict`, unknown 404. `404`/`409` mapping otherwise.
 - Dispatch endpoint current 202 `{ok:true}`, no output/session id. Current
   missing session params can surface 500 due uncoded TypeError; **Planned M20
-  C5** replaces dispatch and returns typed missing-binding errors. Current
-  non-queue busy -> 409 `session-busy`. No dispatch timeout; ephemeral cleanup
-  at Rest with host wait. Ephemeral external addressability prohibition planned
-  C5e.
+  C5** replaces dispatch and returns typed missing-binding errors. Non-queue
+  busy is refused at submission inside the detached activation; dispatch still
+  returns 202 and the refused activation is logged/dropped under the current
+  placeholder. 409 `session-busy` applies only on synchronous surfaces. No
+  dispatch timeout; ephemeral cleanup at Rest with host wait. Ephemeral
+  external addressability prohibition planned C5e.
 - Error responses `{ ok:false, code, error, ...metadata }`; common codes in
   DESIGN-DETAILS §11.4. Sanitized 500 never includes native/prompt/output text.
 - HTTP limits: default request body 1 MiB; path/id/token limits approved D19b.

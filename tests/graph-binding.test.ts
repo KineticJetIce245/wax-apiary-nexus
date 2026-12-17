@@ -42,7 +42,6 @@ class FakeLookup implements BindingLookup {
   private readonly sessions = new Map<string, FakeRecord>();
   readonly busy = new Set<string>();
   getCalls = 0;
-  busyCalls = 0;
   createCalls = 0;
 
   constructor(entries: readonly (string | FakeRecord)[] = []) {
@@ -56,11 +55,6 @@ class FakeLookup implements BindingLookup {
     this.getCalls += 1;
     const record = this.sessions.get(sessionId);
     return record === undefined ? undefined : { ...record };
-  }
-
-  isBusy(sessionId: string): boolean {
-    this.busyCalls += 1;
-    return this.busy.has(sessionId);
   }
 
   create(sessionId: string): string {
@@ -107,7 +101,6 @@ test('accepts a complete binding set where every forager is bound', () => {
 
   assert.deepEqual(result, { ok: true, issues: [] });
   assert.equal(lookup.getCalls, 1);
-  assert.equal(lookup.busyCalls, 1);
 });
 
 test('reports a forager without a binding with its node id', () => {
@@ -150,7 +143,6 @@ test('rejects a binding for a node that is not a forager without looking it up',
   // Only the forager's session is looked up; a non-forager binding is rejected
   // by node kind and must not touch the session layer.
   assert.equal(lookup.getCalls, 1);
-  assert.equal(lookup.busyCalls, 1);
 });
 
 test('reports a binding whose node id is absent from the composition', () => {
@@ -181,7 +173,6 @@ test('rejects a non-object binding map without touching the lookup', () => {
     assert.equal(result.ok, false);
     assert.deepEqual(issueKeys(result.issues), [{ code: 'invalid-binding' }]);
     assert.equal(lookup.getCalls, 0);
-    assert.equal(lookup.busyCalls, 0);
   }
 });
 
@@ -200,7 +191,6 @@ test('rejects non-object and unknown-kind bindings with the node id', () => {
       { code: 'invalid-binding', nodeId: 'start' },
     ]);
     assert.equal(lookup.getCalls, 0);
-    assert.equal(lookup.busyCalls, 0);
   }
 
   for (const kind of [undefined, null, 'weird', 42]) {
@@ -215,7 +205,6 @@ test('rejects non-object and unknown-kind bindings with the node id', () => {
       { code: 'invalid-binding', nodeId: 'start' },
     ]);
     assert.equal(lookup.getCalls, 0);
-    assert.equal(lookup.busyCalls, 0);
   }
 });
 
@@ -233,7 +222,6 @@ test('rejects a non-string session id without calling trim or the lookup', () =>
     { code: 'invalid-binding', nodeId: 'start' },
   ]);
   assert.equal(lookup.getCalls, 0);
-  assert.equal(lookup.busyCalls, 0);
 });
 
 test('does not treat an inherited object key as a forager binding', () => {
@@ -269,10 +257,9 @@ test('rejects empty and whitespace-only session ids without a lookup', () => {
     { code: 'empty-session', nodeId: 'plan', sessionId: '   ' },
   ]);
   assert.equal(lookup.getCalls, 0);
-  assert.equal(lookup.busyCalls, 0);
 });
 
-test('reports an unknown session and never asks whether it is busy', () => {
+test('reports an unknown session', () => {
   const definition = makeDefinition({ start: foragerNode() });
   const lookup = new FakeLookup();
 
@@ -286,10 +273,9 @@ test('reports an unknown session and never asks whether it is busy', () => {
     { code: 'unknown-session', nodeId: 'start', sessionId: 'session-missing' },
   ]);
   assert.equal(lookup.getCalls, 1);
-  assert.equal(lookup.busyCalls, 0);
 });
 
-test('reports a busy session', () => {
+test('accepts a session record even while that session is busy', () => {
   const definition = makeDefinition({ start: foragerNode() });
   const lookup = new FakeLookup(['session-1']);
   lookup.busy.add('session-1');
@@ -300,11 +286,8 @@ test('reports a busy session', () => {
     lookup,
   );
 
-  assert.deepEqual(issueKeys(result.issues), [
-    { code: 'busy-session', nodeId: 'start', sessionId: 'session-1' },
-  ]);
+  assert.deepEqual(result, { ok: true, issues: [] });
   assert.equal(lookup.getCalls, 1);
-  assert.equal(lookup.busyCalls, 1);
 });
 
 test('rejects two foragers binding the same session', () => {
@@ -345,7 +328,6 @@ test('accepts fresh bindings with absent, model-only, or reasoning-only metadata
   }
 
   assert.equal(lookup.getCalls, 0);
-  assert.equal(lookup.busyCalls, 0);
 });
 
 test('accepts fresh bindings with mode once or always and keeps absent mode valid', () => {
@@ -364,7 +346,6 @@ test('accepts fresh bindings with mode once or always and keeps absent mode vali
   }
 
   assert.equal(lookup.getCalls, 0);
-  assert.equal(lookup.busyCalls, 0);
 });
 
 test('rejects an unknown fresh mode as invalid-fresh', () => {
@@ -385,7 +366,6 @@ test('rejects an unknown fresh mode as invalid-fresh', () => {
   }
 
   assert.equal(lookup.getCalls, 0);
-  assert.equal(lookup.busyCalls, 0);
 });
 
 test('rejects empty and whitespace-only fresh model and reasoning metadata', () => {
@@ -438,7 +418,6 @@ test('accepts a session whose harness and project match the binding context', ()
   );
 
   assert.deepEqual(result, { ok: true, issues: [] });
-  assert.equal(lookup.busyCalls, 1);
 });
 
 test('reports a session recorded for another harness', () => {
@@ -499,7 +478,7 @@ test('reports both harness and project mismatches in a fixed order', () => {
   ]);
 });
 
-test('checks the context before busy, independent of the busy state', () => {
+test('reports a harness mismatch even while the session is busy', () => {
   const definition = makeDefinition({ start: foragerNode() });
   const lookup = new FakeLookup([
     { sessionId: 'session-1', harness: 'codex', projectDirectory: '/opt/wax/project' },
@@ -513,11 +492,8 @@ test('checks the context before busy, independent of the busy state', () => {
     { harness: 'dsh-acp', projectDirectory: '/opt/wax/project' },
   );
 
-  // Wrong harness comes before busy; both are reported because the public
-  // issue list is not capped at one issue per binding.
   assert.deepEqual(issueKeys(result.issues), [
     { code: 'wrong-harness', nodeId: 'start', sessionId: 'session-1' },
-    { code: 'busy-session', nodeId: 'start', sessionId: 'session-1' },
   ]);
 });
 
@@ -596,7 +572,6 @@ test('does not apply harness or project checks to a fresh binding', () => {
 
   assert.deepEqual(result, { ok: true, issues: [] });
   assert.equal(lookup.getCalls, 0);
-  assert.equal(lookup.busyCalls, 0);
 });
 
 test('reports issues in a stable definition-then-binding order', () => {
@@ -610,16 +585,15 @@ test('reports issues in a stable definition-then-binding order', () => {
     f: foragerNode('f'),
     g: foragerNode('g'),
   });
-  const lookup = new FakeLookup(['busy-session']);
-  lookup.busy.add('busy-session');
+  const lookup = new FakeLookup(['shared-session']);
   const bindings = {
     ghost: { kind: 'fresh' },
     f: { kind: 'fresh', model: '' },
-    e: { kind: 'session', sessionId: 'busy-session' },
-    d: { kind: 'session', sessionId: 'busy-session' },
+    e: { kind: 'session', sessionId: 'shared-session' },
+    d: { kind: 'session', sessionId: 'shared-session' },
     c: { kind: 'session', sessionId: 'missing-session' },
     b: { kind: 'session', sessionId: '' },
-    w: { kind: 'session', sessionId: 'busy-session' },
+    w: { kind: 'session', sessionId: 'shared-session' },
     g: null,
   } as unknown as GraphBindings;
 
@@ -629,11 +603,10 @@ test('reports issues in a stable definition-then-binding order', () => {
   assert.equal(first.ok, false);
   assert.deepEqual(issueKeys(first.issues), [
     { code: 'missing-binding', nodeId: 'a' },
-    { code: 'not-forager', nodeId: 'w', sessionId: 'busy-session' },
+    { code: 'not-forager', nodeId: 'w', sessionId: 'shared-session' },
     { code: 'empty-session', nodeId: 'b', sessionId: '' },
     { code: 'unknown-session', nodeId: 'c', sessionId: 'missing-session' },
-    { code: 'busy-session', nodeId: 'd', sessionId: 'busy-session' },
-    { code: 'duplicate-session', nodeId: 'e', sessionId: 'busy-session' },
+    { code: 'duplicate-session', nodeId: 'e', sessionId: 'shared-session' },
     { code: 'invalid-fresh', nodeId: 'f' },
     { code: 'invalid-binding', nodeId: 'g' },
     { code: 'unknown-binding', nodeId: 'ghost' },

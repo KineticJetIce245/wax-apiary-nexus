@@ -28,25 +28,19 @@ export class SessionBusyError extends Error {
   }
 }
 
-/**
- * A validated session binding was gone or unusable by the time it was used. A
- * reused `fresh_once` session may also be busy; `busy` is reported here rather
- * than silently replacing or sharing the session.
- */
+/** A validated session binding was gone or unusable by the time it was used. */
 export class SessionBindingUnavailableError extends Error {
   constructor(
     readonly nodeId: NodeId,
     readonly sessionId: string,
-    readonly reason: 'unknown-session' | 'attach-failed' | 'missing-conversation' | 'busy',
+    readonly reason: 'unknown-session' | 'attach-failed' | 'missing-conversation',
   ) {
     const detail =
       reason === 'unknown-session'
         ? 'the session no longer exists'
         : reason === 'attach-failed'
           ? 'the session could not be reattached to its native conversation'
-          : reason === 'missing-conversation'
-            ? 'the session has no conversation in the workspace'
-            : 'the session is busy';
+          : 'the session has no conversation in the workspace';
     super(`Forager '${nodeId}' cannot bind session '${sessionId}': ${detail}`);
     this.name = 'SessionBindingUnavailableError';
   }

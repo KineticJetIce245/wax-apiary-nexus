@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import type { HarnessEvent } from '../src/adapters/harness.js';
+import { toHttpError } from '../src/control/http-errors.js';
 import { validateBindings, type GraphBindings } from '../src/graph/binding.js';
 import type { Project } from '../src/project/kernel.js';
 import type { AttachmentHint } from '../src/shared/content.js';
@@ -15,13 +16,14 @@ import {
   type Value,
 } from '../src/runtime/index.js';
 import {
-  BindingValidationError,
   instantiateForagers,
   type InstantiatedForagers,
 } from '../src/session/instantiate-foragers.js';
+import { SessionBusyError } from '../src/session/session-errors.js';
 import { SessionRegistry, type SessionRecord } from '../src/session/session-registry.js';
 import { Workspace } from '../src/session/workspace.js';
 import { FakeAdapter } from './support/fake-adapter.js';
+import { QueuedAdapter } from './support/queued-adapter.js';
 
 const FIXED_NOW = '2026-11-06T22:00:00.000Z';
 const START = Date.parse('2026-11-06T22:00:00.000Z');
@@ -221,7 +223,7 @@ test('spread routes each branch to its own session and the field reaches Rest', 
   assert.equal(snapshot.nodes['spread']?.receptor.length, 0);
 });
 
-test('a busy session stops instantiation before the graph runs', async (t) => {
+test('a busy non-queue prompt rejects at submission with SessionBusyError mapped to 409', async (t) => {
   const adapter = new EchoAdapter();
   const workspace = new Workspace(adapter);
   t.after(() => workspace.stop());
@@ -235,42 +237,73 @@ test('a busy session stops instantiation before the graph runs', async (t) => {
     id: 'busy-routing',
     nodes: {
       run: foragerNode('run {{message}}'),
-      extra: foragerNode('extra {{message}}'),
     },
-    edges: [{ id: 'e1', from: 'run', to: 'extra' }],
+    edges: [],
   });
   const bindings: GraphBindings = {
     run: { kind: 'session', sessionId: busy.sessionId },
-    extra: { kind: 'fresh' },
   };
+  let instantiated: InstantiatedForagers | undefined;
 
   try {
     const validation = validateBindings(definition, bindings, registry, {
       projectDirectory: project.directory,
     });
-    assert.deepEqual(
-      validation.issues.map((issue) => issue.code),
-      ['busy-session'],
-    );
+    assert.deepEqual(validation, { ok: true, issues: [] });
+    instantiated = await instantiateForagers({ definition, bindings, registry, project });
+    assert.equal(instantiated.sessions.get('run')?.sessionId, busy.sessionId);
+    const node = definition.nodes.get('run');
+    assert.ok(node?.kind === 'forager');
 
-    await assert.rejects(
-      instantiateForagers({ definition, bindings, registry, project }),
-      (error: unknown) => {
-        assert.ok(error instanceof BindingValidationError);
-        assert.deepEqual(
-          error.issues.map((issue) => issue.code),
-          ['busy-session'],
-        );
-        return true;
-      },
-    );
-
-    // No fresh session and no graph prompt: only the hold submission ran.
+    await assert.rejects(instantiated.routing.execute(node, text('wake')), (error: unknown) => {
+      assert.ok(error instanceof SessionBusyError);
+      assert.equal(error.sessionId, busy.sessionId);
+      const http = toHttpError(error);
+      assert.equal(http.status, 409);
+      assert.equal(http.code, 'session-busy');
+      return true;
+    });
     assert.deepEqual(adapter.prompts, ['hold']);
-    assert.equal(registry.list().length, 1);
-    assert.equal(adapter.displayNames.length, 1);
   } finally {
+    instantiated?.dispose();
     await settled;
   }
   assert.equal(registry.isBusy(busy.sessionId), false);
+});
+
+test('a busy queue-capable session is bound and its forager prompt queues FIFO', async (t) => {
+  const adapter = new QueuedAdapter();
+  const workspace = new Workspace(adapter);
+  t.after(() => workspace.stop());
+  const project = makeProject();
+  const registry = new SessionRegistry({
+    workspaces: new Map([['queued-harness', workspace]]),
+    now: () => FIXED_NOW,
+  });
+  const record = await registry.create(project);
+  const first = await workspace.submit(record.sessionId, 'hold');
+  const definition = parseComposition({
+    schemaVersion: 1,
+    id: 'busy-queue',
+    nodes: { run: foragerNode('run {{message}}') },
+    edges: [],
+  });
+  const bindings: GraphBindings = {
+    run: { kind: 'session', sessionId: record.sessionId },
+  };
+  const instantiated = await instantiateForagers({ definition, bindings, registry, project });
+  t.after(() => instantiated.dispose());
+  const node = definition.nodes.get('run');
+  assert.ok(node?.kind === 'forager');
+
+  const pending = instantiated.routing.execute(node, text('next'));
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(adapter.activeExecutionId(record.sessionId), first.id);
+  assert.equal(adapter.waitingExecutionIds(record.sessionId).length, 1);
+  assert.deepEqual(adapter.prompts.map((prompt) => prompt.text), ['hold', 'run next']);
+
+  adapter.completeActive(record.sessionId, 'first done');
+  adapter.completeActive(record.sessionId, 'second done');
+  assert.deepEqual(await pending, { message: 'second done' });
+  assert.equal(registry.isBusy(record.sessionId), false);
 });

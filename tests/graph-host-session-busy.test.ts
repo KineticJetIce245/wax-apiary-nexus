@@ -13,12 +13,14 @@ import type { Project } from '../src/project/kernel.js';
 import { parseComposition } from '../src/runtime/index.js';
 import { SessionRegistry } from '../src/session/session-registry.js';
 import { Workspace } from '../src/session/workspace.js';
+import { HoneyStore } from '../src/storage/honey.js';
 import { FakeAdapter } from './support/fake-adapter.js';
 import {
   RecordingAdapter,
   fastDefinition,
   forager,
   makeEnv as makeFixtureEnv,
+  text,
   triggerRun,
   waitUntil,
 } from './support/graph-host-fixtures.js';
@@ -203,6 +205,66 @@ test('a rejected load releases only the reservation it added', async (t) => {
   });
   assert.ok(env.host.statusOf('valid') !== undefined);
   assert.equal(await env.host.unload('valid'), true);
+});
+
+test('loading a graph whose explicit session is busy succeeds', async (t) => {
+  const fixture = makeFixtureEnv(new RecordingAdapter());
+  fixture.adapter.holdSubmissions = true;
+  const host = new LiveHiveHost({ registry: fixture.registry });
+  t.after(async () => {
+    fixture.adapter.releaseHeld();
+    await host.dispose();
+    await fixture.workspace.stop();
+  });
+  const session = await fixture.registry.create(fixture.project);
+  await fixture.workspace.submit(session.sessionId, 'hold');
+  await fixture.adapter.waitForSubmit(1);
+  assert.equal(fixture.registry.isBusy(session.sessionId), true);
+
+  const loaded = await host.loadGraph({
+    definition: fastDefinition('busy-load', { only: forager('run {{message}}') }),
+    bindings: bindings(session.sessionId),
+    project: fixture.project,
+  });
+  assert.equal(loaded.graphId, 'busy-load');
+  assert.equal(loaded.rest, true);
+  assert.deepEqual([...host.loadedSessionIds()], [session.sessionId]);
+  assert.deepEqual(fixture.adapter.allPrompts, ['hold']);
+  assert.equal(await host.unload('busy-load'), true);
+});
+
+test('restoring a Honey snapshot with a busy explicit session succeeds', async (t) => {
+  const fixture = makeFixtureEnv(new RecordingAdapter());
+  const root = mkdtempSync(join(tmpdir(), 'wax-busy-restore-'));
+  const honey = HoneyStore.forComposition(root, 'apiary', 'busy-restore');
+  const host = new LiveHiveHost({ registry: fixture.registry, honeyForGraph: () => honey });
+  t.after(async () => {
+    fixture.adapter.releaseHeld();
+    await host.dispose();
+    await fixture.workspace.stop();
+  });
+  const session = await fixture.registry.create(fixture.project);
+  const definition = fastDefinition('busy-restore', { only: forager('run {{message}}') });
+  const graphBindings = bindings(session.sessionId);
+  await host.loadGraph({ definition, bindings: graphBindings, project: fixture.project });
+  await triggerRun(host, 'busy-restore', 'only', text('seed'));
+  assert.equal(await host.unload('busy-restore'), true);
+  assert.ok(honey.load() !== undefined);
+
+  fixture.adapter.holdSubmissions = true;
+  await fixture.workspace.submit(session.sessionId, 'hold');
+  await fixture.adapter.waitForSubmit(2);
+  assert.equal(fixture.registry.isBusy(session.sessionId), true);
+
+  const restored = await host.loadGraph({
+    definition,
+    bindings: graphBindings,
+    project: fixture.project,
+  });
+  assert.equal(restored.rest, true);
+  assert.deepEqual(restored.recovery, { resumedHovers: [] });
+  assert.deepEqual(fixture.adapter.allPrompts, ['run seed', 'hold']);
+  assert.equal(await host.unload('busy-restore'), true);
 });
 
 test('a busy shared session does not run the second trigger and keeps the first', async (t) => {

@@ -152,14 +152,21 @@ null; mediaType?: string }` (non-object slots become `{ path: null }`, present
 non-empty list, Codex and DSH/ACP adapters deliver native images when they
 choose and pass all remaining hints in adapter-owned text reference blocks;
 DSH's 25 MiB inline-image cap is removed. `waxd --help`/`-h` prints usage without
-starting adapters. The following
+starting adapters. M20c1 implements H2's busy part: binding validation and graph
+load/restore never reject a busy session; `busy-session` binding issues and
+`allowBusySessions` are removed. Busy is handled only at prompt submission
+through Workspace/adapter admission: a non-queue adapter raises
+`SessionBusyError` (mapped to 409 `session-busy` on synchronous surfaces), while
+a queue-capable adapter FIFO-queues. `trigger`/`dispatch` stay delivery-only 202
+handoffs; a refused activation is logged/dropped under the current placeholder
+policy (final error handling TBD). The following
 approved directions and resolved design details are **not yet implemented**;
 DESIGN-DETAILS records their exact status and planned slice where assigned:
 
 - lazy `fresh_once` creation that writes `bindings[nodeId] = sessionId` into
   `live.json` after first successful trigger and leaves legacy
-  `graph-bindings.json` untouched, plus removing busy binding checks and
-  decoupling graph unload from in-flight native waits;
+  `graph-bindings.json` untouched, and decoupling graph unload from in-flight
+  native waits (H2b/H3/H4 late-result/unload redesign remains TBD);
 - arbitrary ephemeral dispatch graphs, typed missing-session errors, guaranteed
   non-addressability, Rest-plus-no-future cleanup and an ownerless reply
   receiver;

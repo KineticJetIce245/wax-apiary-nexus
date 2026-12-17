@@ -47,7 +47,6 @@ export type BindingIssueCode =
   | 'unknown-session'
   | 'wrong-harness'
   | 'wrong-project'
-  | 'busy-session'
   | 'duplicate-session'
   | 'invalid-fresh'
   | 'unknown-harness';
@@ -73,13 +72,6 @@ export interface BindingRecord {
  */
 export interface BindingLookup {
   get(sessionId: string): BindingRecord | undefined;
-  isBusy(sessionId: string): boolean;
-  /**
-   * True when the session's adapter admits overlapping prompts FIFO. A busy
-   * queue-capable session is usable immediately (the prompt waits in the
-   * adapter), so binding validation does not reject it as `busy-session`.
-   */
-  canQueue?(sessionId: string): boolean;
 }
 
 /**
@@ -95,11 +87,6 @@ export interface BindingContext {
    * against their own record instead.
    */
   readonly harnesses?: readonly string[];
-  /**
-   * Reload-only escape for an explicit session that is still running its own
-   * late activation. No new prompt is submitted while attaching.
-   */
-  readonly allowBusySessions?: boolean | undefined;
 }
 
 export interface BindingValidation {
@@ -119,10 +106,11 @@ export interface BindingValidation {
  * Issues are deterministic: definition node order first, then binding keys that
  * name no definition node, in binding key insertion order. For one forager the
  * shape checks run first, then empty -> duplicate -> unknown -> wrong-harness ->
- * wrong-project -> busy; a fresh binding is checked for a valid `mode` and for
- * non-empty model/reasoning metadata. Harness/project checks apply only to
- * session bindings (a fresh binding has no session record yet) and only when
- * the corresponding `context` field is present.
+ * wrong-project; a fresh binding is checked for a valid `mode` and for non-empty
+ * model/reasoning metadata. Harness/project checks apply only to session
+ * bindings (a fresh binding has no session record yet) and only when the
+ * corresponding `context` field is present. Runtime busy state is not a binding
+ * concern: admission belongs to prompt submission.
  */
 export function validateBindings(
   definition: CompositionDefinition,
@@ -295,28 +283,6 @@ function validateSessionBinding(
       sessionId,
     });
   }
-
-  if (shouldRejectBusySession(lookup, sessionId, context)) {
-    issues.push({
-      code: 'busy-session',
-      message: `session '${sessionId}' bound by forager '${nodeId}' is busy`,
-      nodeId,
-      sessionId,
-    });
-  }
-}
-
-function shouldRejectBusySession(
-  lookup: BindingLookup,
-  sessionId: string,
-  context: BindingContext | undefined,
-): boolean {
-  return context?.allowBusySessions !== true && isBusyWithoutAdmissionQueue(lookup, sessionId);
-}
-
-/** A busy session is usable only when its adapter owns a prompt FIFO. */
-function isBusyWithoutAdmissionQueue(lookup: BindingLookup, sessionId: string): boolean {
-  return lookup.isBusy(sessionId) && lookup.canQueue?.(sessionId) !== true;
 }
 
 function validateFreshMetadata(

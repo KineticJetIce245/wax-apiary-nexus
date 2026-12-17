@@ -47,11 +47,6 @@ export interface InstantiateForagersOptions {
    * before a session is created instead of silently degrading to `always`.
    */
   readonly bindingStore?: GraphBindingStore;
-  /**
-   * Reload-only: attach explicit sessions that are still completing their own
-   * late activation. The caller never submits a prompt while attaching.
-   */
-  readonly allowBusySessions?: boolean | undefined;
 }
 
 export interface InstantiatedForagers {
@@ -107,7 +102,6 @@ export async function instantiateForagers(
   const validation = validateBindings(definition, bindings, registry, {
     projectDirectory: project.directory,
     harnesses: registry.harnesses(),
-    allowBusySessions: options.allowBusySessions,
   });
   if (!validation.ok) {
     throw new BindingValidationError(validation.issues);
@@ -194,9 +188,6 @@ export async function instantiateForagers(
           | undefined;
         if (resolved !== undefined) {
           const resolvedSessionId = resolved.sessionId;
-          if (isBusyWithoutQueue(registry, resolvedSessionId)) {
-            throw new SessionBindingUnavailableError(node.id, resolvedSessionId, 'busy');
-          }
           try {
             const record = await registry.ensureAttached(resolvedSessionId);
             const recordWorkspace = requireBindingWorkspace(registry, node.id, record.harness);
@@ -429,11 +420,6 @@ function executorFor(target: InstantiationTarget): WorkspaceForagerExecutor {
       ? {}
       : { freshConversation: target.freshConversation }),
   });
-}
-
-/** Reusing a busy session is only safe when its adapter owns a prompt FIFO. */
-function isBusyWithoutQueue(registry: SessionRegistry, sessionId: string): boolean {
-  return registry.isBusy(sessionId) && !registry.canQueue(sessionId);
 }
 
 function freshMetadata(binding: Extract<ForagerBinding, { kind: 'fresh' }>): {

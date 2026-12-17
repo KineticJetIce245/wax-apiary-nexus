@@ -44,7 +44,7 @@ interface WorkspaceConfiguration {
  * Session registry for one process. When a store is supplied, mappings survive
  * a restart: records are hydrated on construction (without resuming anything)
  * and `ensureAttached` lazily reattaches a hydrated record to its native
- * conversation. All read methods return copies, and `get`/`isBusy` satisfy the
+ * conversation. All read methods return copies, and `get` satisfies the
  * binding validator's lookup contract without attaching.
  *
  * A record's `harness` selects its Workspace; this facade only routes and
@@ -176,25 +176,13 @@ export class SessionRegistry implements BindingLookup {
     return this.records.all();
   }
 
-  /** Unknown sessions are not busy, so the binding validator can ask safely. */
+  /** Unknown sessions are not busy. */
   isBusy(sessionId: string): boolean {
     const record = this.records.find(sessionId);
     if (record === undefined) {
       return false;
     }
     return this.workspaces.get(record.harness)?.isConversationBusy(sessionId) ?? false;
-  }
-
-  /**
-   * True when the session's adapter serializes its own prompts. A busy session
-   * may still be bound: the prompt waits in that adapter's FIFO.
-   */
-  canQueue(sessionId: string): boolean {
-    const record = this.records.find(sessionId);
-    if (record === undefined) {
-      return false;
-    }
-    return this.workspaces.get(record.harness)?.canQueue() ?? false;
   }
 
   /**

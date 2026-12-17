@@ -280,7 +280,7 @@ test('close keeps the record when the workspace close fails', async (t) => {
   assert.equal(registry.get(record.sessionId), undefined);
 });
 
-test('validateBindings against the registry creates no session and tracks busy', async (t) => {
+test('validateBindings against the registry accepts a busy session and creates nothing', async (t) => {
   const { adapter, workspace, registry, project } = setup();
   t.after(() => workspace.stop());
 
@@ -295,8 +295,8 @@ test('validateBindings against the registry creates no session and tracks busy',
 
   const execution = await workspace.submit(record.sessionId, 'busy');
   const busy = validateBindings(definition, bindings, registry);
-  assert.equal(busy.ok, false);
-  assert.deepEqual(busy.issues.map((issue) => issue.code), ['busy-session']);
+  assert.equal(registry.isBusy(record.sessionId), true);
+  assert.deepEqual(busy, { ok: true, issues: [] });
 
   await waitForExecutionSettled(workspace, execution.id);
   assert.deepEqual(validateBindings(definition, bindings, registry), { ok: true, issues: [] });

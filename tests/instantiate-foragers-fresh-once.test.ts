@@ -18,6 +18,7 @@ import {
 import {
   BindingValidationError,
   instantiateForagers,
+  type InstantiatedForagers,
   SessionBindingUnavailableError,
 } from '../src/session/instantiate-foragers.js';
 import {
@@ -287,7 +288,7 @@ test('a stored fresh_once session that vanished is replaced and the mapping is r
   assert.equal(registry.list().length, 1);
 });
 
-test('a busy stored fresh_once session reports busy without creating a replacement', async (t) => {
+test('a busy stored fresh_once session is reused without creating a replacement', async (t) => {
   const { adapter, workspace, registry, project } = makeHarness();
   t.after(() => workspace.stop());
   const bindingStore = makeBindingStore();
@@ -304,30 +305,26 @@ test('a busy stored fresh_once session reports busy without creating a replaceme
   const execution = await workspace.submit(existing.sessionId, 'hold');
   const settled = waitForExecutionSettled(workspace, execution.id);
   const definition = makeDefinition({ reuse: foragerNode('reuse') });
+  let instantiated: InstantiatedForagers | undefined;
 
   try {
-    await assert.rejects(
-      instantiateForagers({
-        definition,
-        graphId: 'busy-graph',
-        bindings: { reuse: { kind: 'fresh', mode: 'once' } },
-        registry,
-        project,
-        bindingStore,
-      }),
-      (error: unknown) => {
-        assert.ok(error instanceof SessionBindingUnavailableError);
-        assert.equal(error.nodeId, 'reuse');
-        assert.equal(error.sessionId, existing.sessionId);
-        assert.equal(error.reason, 'busy');
-        return true;
-      },
-    );
+    instantiated = await instantiateForagers({
+      definition,
+      graphId: 'busy-graph',
+      bindings: { reuse: { kind: 'fresh', mode: 'once' } },
+      registry,
+      project,
+      bindingStore,
+    });
 
+    assert.equal(instantiated.sessions.get('reuse')?.sessionId, existing.sessionId);
+    assert.deepEqual(instantiated.createdSessionIds, []);
     assert.equal(adapter.displayNames.length, 1);
     assert.equal(registry.list().length, 1);
     assert.equal(bindingStore.get('busy-graph', 'reuse')?.sessionId, existing.sessionId);
+    assert.equal(registry.isBusy(existing.sessionId), true);
   } finally {
+    instantiated?.dispose();
     await settled;
   }
 });

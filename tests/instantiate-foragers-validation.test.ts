@@ -156,7 +156,7 @@ test('two foragers on one session are rejected before any session is created', a
   assert.equal(adapter.displayNames.length, 1);
 });
 
-test('a busy session is rejected before any fresh session is created', async (t) => {
+test('a busy bound session does not stop instantiation or fresh-session creation', async (t) => {
   const { adapter, workspace, registry, project } = makeHarness();
   t.after(() => workspace.stop());
   const existing = await registry.create(project);
@@ -168,29 +168,25 @@ test('a busy session is rejected before any fresh session is created', async (t)
   });
 
   try {
-    await assert.rejects(
-      instantiateForagers({
-        definition,
-        bindings: {
-          reuse: { kind: 'session', sessionId: existing.sessionId },
-          fresh: { kind: 'fresh' },
-        },
-        registry,
-        project,
-      }),
-      (error: unknown) => {
-        assert.ok(error instanceof BindingValidationError);
-        assert.deepEqual(
-          error.issues.map((issue) => issue.code),
-          ['busy-session'],
-        );
-        return true;
+    const instantiated = await instantiateForagers({
+      definition,
+      bindings: {
+        reuse: { kind: 'session', sessionId: existing.sessionId },
+        fresh: { kind: 'fresh' },
       },
-    );
+      registry,
+      project,
+    });
+    t.after(() => instantiated.dispose());
 
-    // The fresh binding after the busy session never reached registry.create.
-    assert.equal(registry.list().length, 1);
-    assert.equal(adapter.displayNames.length, 1);
+    assert.equal(instantiated.sessions.get('reuse')?.sessionId, existing.sessionId);
+    const fresh = instantiated.sessions.get('fresh');
+    assert.ok(fresh !== undefined);
+    assert.notEqual(fresh.sessionId, existing.sessionId);
+    assert.equal(registry.list().length, 2);
+    assert.equal(adapter.displayNames.length, 2);
+    assert.deepEqual(adapter.prompts, ['hold']);
+    assert.equal(registry.isBusy(existing.sessionId), true);
   } finally {
     await settled;
   }

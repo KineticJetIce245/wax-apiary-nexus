@@ -64,7 +64,7 @@ async function startEnv(t: TestContext, env: TestEnv): Promise<RunningServer> {
   return running;
 }
 
-test('dispatch on a busy conversation maps to 409 session-busy', async (t) => {
+test('dispatch on a busy conversation hands off 202 without a second prompt', async (t) => {
   const env = makeEnvWithAdapter(new HoldingAdapter());
   const running = await startEnv(t, env);
   const session = await env.registry.create(env.project, { harness: 'codex' });
@@ -77,9 +77,12 @@ test('dispatch on a busy conversation maps to 409 session-busy', async (t) => {
     sessionId: session.sessionId,
   });
 
-  assert.equal(response.status, 409, response.text);
-  assert.equal(response.body?.['code'], 'session-busy');
-  assert.equal(response.body?.['error'], 'session is busy');
+  assert.equal(response.status, 202, response.text);
+  assert.deepEqual(response.body, { ok: true });
+  // Busy is an admission-time failure inside the detached activation; the
+  // second prompt must never reach the adapter or overlap the held execution.
+  await delay(20);
+  assert.deepEqual(env.adapter.prompts, ['holds the conversation']);
 });
 
 test('dispatch for an unknown session maps to 404 not-found', async (t) => {

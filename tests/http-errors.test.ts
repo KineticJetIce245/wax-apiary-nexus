@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import { toHttpError } from '../src/control/http-errors.js';
 import { ForagerExecutionError } from '../src/session/forager.js';
+import { SessionBusyError } from '../src/session/session-errors.js';
 import type { ExecutionCancelReason } from '../src/session/workspace.js';
 
 interface Scenario {
@@ -77,4 +78,11 @@ test('an internal TypeError stays 500 internal instead of becoming a 400', () =>
   assert.equal(http.status, 500);
   assert.equal(http.code, 'internal');
   assert.equal(http.message.includes('boom'), false);
+});
+
+test('a submission-time SessionBusyError maps to 409 session-busy', () => {
+  const http = toHttpError(new SessionBusyError('session-1'));
+  assert.equal(http.status, 409);
+  assert.equal(http.code, 'session-busy');
+  assert.equal(http.message, 'session is busy');
 });

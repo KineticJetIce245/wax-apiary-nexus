@@ -9,9 +9,7 @@ import {
   type CompositionDefinition,
   type Value,
 } from '../runtime/index.js';
-import { BindingValidationError } from '../session/instantiate-foragers.js';
 import type { SessionRegistry } from '../session/session-registry.js';
-import { SessionBusyError } from '../session/session-errors.js';
 import { parseSessionParams } from './validation.js';
 import type { SessionParams } from './types.js';
 
@@ -35,7 +33,8 @@ export interface DispatchServiceOptions {
    * Host that loads, triggers and unloads the ephemeral one-bee graph. It is
    * the same host as the loaded LiveHives so dispatch shares their execution
    * and approval path; the graph itself is marked ephemeral and is not
-   * persisted. A busy session waits in the harness adapter's own FIFO.
+   * persisted. Prompt admission (FIFO queueing or busy rejection) belongs to
+   * the harness adapter at submission time.
    */
   readonly liveHiveHost: LiveHiveHost;
   /** Project used by fresh dispatches when the call does not supply one. */
@@ -133,8 +132,6 @@ export class DispatchService {
       // Accepted: the host driver owns the ephemeral graph and releases it
       // after its field reaches Rest.
       pendingRelease = false;
-    } catch (error) {
-      throw normalizeDispatchError(error);
     } finally {
       if (pendingRelease) {
         await this.releaseGraph(graphId);
@@ -222,21 +219,6 @@ function buildDispatchDefinition(graphId: string): CompositionDefinition {
     },
     edges: [],
   });
-}
-
-function normalizeDispatchError(error: unknown): unknown {
-  if (error instanceof BindingValidationError) {
-    // The session became busy between the conflict check and the load. Keep the
-    // established 409 session-busy outcome instead of a 400 binding error.
-    const busy = error.issues.filter((issue) => issue.code === 'busy-session');
-    if (busy.length > 0 && busy.length === error.issues.length) {
-      const sessionId = busy[0]?.sessionId;
-      if (sessionId !== undefined) {
-        return new SessionBusyError(sessionId);
-      }
-    }
-  }
-  return error;
 }
 
 /**

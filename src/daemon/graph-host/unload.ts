@@ -54,7 +54,6 @@ export function lateResultHook(
     project: options.project,
     ...(options.idleTtlMs === undefined ? {} : { idleTtlMs: options.idleTtlMs }),
     restoreHoney: true,
-    allowBusySessions: true,
   };
   let queue: LateResultQueue | undefined;
   queue = new LateResultQueue({

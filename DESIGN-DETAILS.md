@@ -722,6 +722,13 @@ matches §6.1:
   user use. Codex adapter has no queue and returns `409 session-busy` when a
   second submission conflicts. Adapter pending work is memory-only and never
   replayed after restart; no public queue id exists.
+- Binding validation and graph load/restore never reject because a session is
+  busy (implemented M20c1, H2). Busy is handled only at prompt submission: a
+  non-queue adapter raises `SessionBusyError` (mapped to `409 session-busy` on
+  synchronous surfaces); a queue-capable adapter queues FIFO. `trigger` and
+  `dispatch` remain delivery-only `202` handoffs; a refused activation is
+  logged/dropped under the current error+drop placeholder, and final error
+  handling remains TBD.
 - `Workspace.replace` waits **10 s** by default for a cancelled execution to
   settle (existing behavior with owner constraint). Other session lifecycle
   details are in the adapter/session modules.
@@ -759,29 +766,32 @@ rejected rather than degrading.
 
 ### 9.3 Busy checks, graph unload and late results
 
-Final approved direction (H2/H2b, Planned):
+**H2 busy part — implemented (M20c1):** busy-session checks were removed from
+binding validation and graph load/instantiate/restore, and `allowBusySessions`
+and the `busy-session` binding issue were deleted. Busy is handled only when
+actually submitting a prompt to the native session (non-queue adapter raises
+`SessionBusyError`, 409 `session-busy` on synchronous surfaces; DSH/queue-capable
+adapter FIFO queueing). Delivery surfaces only acknowledge field handoff (202);
+a refused activation is logged/dropped under the current placeholder policy,
+not an HTTP binding/load error.
 
-- Remove busy-session checks from binding validation and graph load/instantiate,
-  and delete `allowBusySessions`. Busy is handled only when actually submitting
-  a prompt to the native session (Codex 409 `session-busy`; DSH FIFO queueing).
-- Graph loadedness and a forager waiting for a native receipt are decoupled.
-  Unloading/disposing a graph must not dispose or unsubscribe an in-flight
-  forager waiter. When the receipt arrives, the result attempts to return to
-  the graph (reloading its snapshot if unloaded); if it cannot be attributed to
-  a graph, it goes to the ownerless reply receiver planned under dispatch.
-- Redesign of late-result wait ownership and graph unload is pending. The
-  current mechanism that extends the whole old instantiated executor until all
-  pending executions finish is **not approved** as the final architecture.
+**TBD (H2b/H3/H4):** graph loadedness and a forager waiting for a native receipt
+are to be decoupled. Unloading/disposing a graph must not dispose or unsubscribe
+an in-flight forager waiter; when the receipt arrives, the result attempts to
+return to the graph (reloading its snapshot if unloaded), and if it cannot be
+attributed to a graph, it goes to the ownerless reply receiver planned under
+dispatch. Redesign of late-result wait ownership and graph unload is pending;
+the current mechanism that extends the whole old instantiated executor until
+all pending executions finish is **not approved** as the final architecture.
 
-**TBD (H3/H4/H2b):** late-result retry schedule, conflict/overwrite policy when
-multiple outcomes target one node, exhaustion behavior, unload snapshot-failure
-behavior, and late-result reload semantics are not final. Current code (notes
-only): retry delays `[100, 250, 1000] ms`, outcomes kept in a per-node map that
+Late-result retry schedule, conflict/overwrite policy when multiple outcomes
+target one node, exhaustion behavior, unload snapshot-failure behavior, and
+late-result reload semantics are also not final. Current code (notes only):
+retry delays `[100, 250, 1000] ms`, outcomes kept in a per-node map that
 overwrites an earlier outcome for the same node, retry exhaustion leaves the
 outcome pending; failed unload snapshot keeps the graph loaded; successful
-unload detaches immediately and late outcomes attempt to reload the graph;
-`allowBusySessions: true` special-cases reload; old executor stays alive while
-pending. None of these are guaranteed final rules.
+unload detaches immediately and late outcomes attempt to reload the graph; old
+executor stays alive while pending. None of these are guaranteed final rules.
 
 ### 9.4 Topology migration and in-place editing
 
@@ -1299,11 +1309,13 @@ not an optional cleanup:
   and `runtime.queueMax` default 1024 (M20 A1/A3).
 - [x] Guard timeout `--guard-timeout-ms` default 120000 and host
   `--max-wait-ms` default 30000, both bounded at 2147483647 ms (M20a3 C3/D10).
+- [x] Remove busy-session checks from binding validation and graph
+  load/instantiate/restore, and delete `allowBusySessions`; busy is handled
+  only at prompt-submission admission (M20c1, H2 busy part).
 - [ ] `fresh_once` lazy creation -> write `bindings[nodeId] = sessionId` into
   `live.json` after first successful trigger, stop reading/writing
-  `graph-bindings.json` and leave the old file untouched; remove busy checks
-  and `allowBusySessions`; decouple unload from waiter; late-result/unload TBD
-  redesign.
+  `graph-bindings.json` and leave the old file untouched; decouple unload from
+  waiter; late-result/unload redesign remains **TBD** (H2b/H3/H4).
 - [x] Lazy load when only `live.json` exists (Honey optional) (M20a3 H10).
 - [ ] H11 in-place topology editing design; retire or redefine current migrate.
 - [ ] H10/H12/H13 consistency and Honey layout migration to

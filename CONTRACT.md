@@ -447,13 +447,18 @@ Beeline = { beelineId, fromBee, toBee,
   pass-through, no GUI approval, no hook. ACP is automation-only: GUI may
   list/resume a persisted session but cannot receive/answer live approvals. A
   separate send-message ingress may be added later; not an approval channel.
-- Busy is a prompt submission concern, not graph load/bind (**Planned M20,
-  H2**): remove busy checks from binding/load and delete `allowBusySessions`.
-  Current code still rejects busy non-queue sessions during binding and has a
-  reload bypass.
+- Busy is a prompt submission concern, not graph load/bind (**implemented
+  M20c1, H2 busy part**): binding validation and graph load/restore accept
+  busy sessions; the `busy-session` binding issue and `allowBusySessions` are
+  removed. A non-queue adapter raises `SessionBusyError` on submission (mapped
+  to 409 `session-busy` on synchronous surfaces); a queue-capable adapter
+  queues FIFO. `trigger` and `dispatch` remain delivery-only 202 handoffs; a
+  refused activation is logged/dropped under the current placeholder policy,
+  with final error handling still TBD.
 - Loading a graph is decoupled from a forager waiting for a native receipt
-  (**Planned M20, H2b**). Unload/dispose must not dispose or unsubscribe an
-  in-flight waiter. Late result returns to the loaded/reloaded graph or to a
+  (**Planned M20, H2b/H3/H4; redesign TBD**). Unload/dispose must not dispose
+  or unsubscribe an in-flight waiter. Late result returns to the
+  loaded/reloaded graph or to a
   planned ownerless reply receiver. Wait ownership, retry policy and unload
   mechanics are **TBD**; current old-executor retention and retry behavior are
   not approved final rules.
@@ -473,8 +478,9 @@ Beeline = { beelineId, fromBee, toBee,
   `approval-timeout`; other cancelled -> 409 `execution-cancelled`;
   failed/unknown -> 500. Uncertain submit/close/`stop()` unknown-state rules
   are **TBD** with error handling (H8).
-- `fresh_once`, `allowBusySessions`, graph unload and late-result redesign are
-  tracked in DESIGN-DETAILS §9.
+- `fresh_once`, graph unload and late-result redesign are tracked in
+  DESIGN-DETAILS §9; H2b/H3/H4 unload/wait ownership and late-result mechanics
+  remain **TBD**.
 
 ## 6. `PheromoneField` and delivery
 

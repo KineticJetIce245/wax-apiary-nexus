@@ -114,7 +114,7 @@ test('assemble codec emits assembleQueueMax and only defined fallbacks, preservi
 
   const imported = fromCompositionDefinition(composition);
   const importedConfig = imported.bees['gather']?.config;
-  assert.deepEqual(importedConfig, config);
+  assert.deepEqual(importedConfig, { strategy: 'assemble', ...config });
   assert.deepEqual(Object.keys(importedConfig?.['types'] as Record<string, unknown>), [
     'default',
     'left',

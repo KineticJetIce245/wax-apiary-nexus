@@ -313,8 +313,8 @@ test('trigger waits out minInterval pacing and reaches Rest', async (t) => {
   const result = await triggerRun(host, 'paced-rest', 'start', text('seed'));
   assert.equal(result.rest, true);
   assert.equal(result.hovered, false);
-  assert.deepEqual(waits, [1_000]);
-  assert.equal(clock.time, 2_000);
+  assert.deepEqual(waits, [500]);
+  assert.equal(clock.time, 1_500);
 
   const status = host.statusOf('paced-rest');
   assert.ok(status !== undefined);
@@ -356,7 +356,7 @@ test('wake admission does not hold the live lease during pacing waits', async (t
 
   const run = triggerRun(host, 'paced-lease', 'start', text('seed'));
   await sleepStarted.promise;
-  assert.deepEqual(waits, [1_000]);
+  assert.deepEqual(waits, [500]);
   const during = host.statusOf('paced-lease');
   assert.ok(during !== undefined);
   assert.equal(during.rest, false);

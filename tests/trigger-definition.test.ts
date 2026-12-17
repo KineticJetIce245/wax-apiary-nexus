@@ -132,7 +132,7 @@ test('rejects duplicate trigger ids and invalid schedule kinds', () => {
   assert.ok(badKind.some((issue) => issue.includes("schedule.kind: expected 'at' or 'every'")));
 });
 
-test('accepts a scheduled user target and rejects control and unknown targets', () => {
+test('accepts scheduled user and control targets and rejects unknown targets', () => {
   const user = parseComposition(
     composition({
       triggers: [{ id: 'human', target: 'ask', schedule: { kind: 'every', everyMs: 1000 } }],
@@ -142,16 +142,14 @@ test('accepts a scheduled user target and rejects control and unknown targets', 
     { id: 'human', target: 'ask', schedule: { kind: 'every', everyMs: 1000 } },
   ]);
 
-  const control = issuesOf(
+  const control = parseComposition(
     composition({
       triggers: [{ id: 'control', target: 'check', schedule: { kind: 'every', everyMs: 1000 } }],
     }),
   );
-  assert.ok(
-    control.some((issue) =>
-      issue.includes("scheduled trigger target 'check' must be a forager, worker or user node"),
-    ),
-  );
+  assert.deepEqual(control.triggers, [
+    { id: 'control', target: 'check', schedule: { kind: 'every', everyMs: 1000 } },
+  ]);
 
   const unknown = issuesOf(
     composition({

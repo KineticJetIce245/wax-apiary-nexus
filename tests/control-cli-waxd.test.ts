@@ -77,7 +77,7 @@ test('parseWaxdArgs applies defaults and rejects usage errors', () => {
     daemonDir: '~/.wax/waxd',
     port: 0,
     sessionTtlMs: 7_200_000,
-    sessionSweepIntervalMs: 60_000,
+    sessionSweepIntervalMs: 60_000, guardTimeoutMs: 120_000, maxWaitMs: 30_000,
   });
 
   const codex = parseWaxdArgs([
@@ -628,4 +628,41 @@ test('legacy graph commands are usage errors and not advertised', async () => {
   assert.equal(helpCode, 2);
   assert.match(helpStderr[0] as string, /usage: wax <waxd\|session\|live\|trigger/);
   assert.equal(/wax graph|wax wake/.test(helpStderr[0] as string), false);
+});
+
+test('parseWaxdArgs parses timeout options and rejects invalid values', () => {
+  const custom = parseWaxdArgs([
+    '--harness',
+    'codex',
+    '--guard-timeout-ms',
+    '500',
+    '--max-wait-ms',
+    '0',
+  ]);
+  assert.equal(custom.guardTimeoutMs, 500);
+  assert.equal(custom.maxWaitMs, 0);
+
+  const multi = parseWaxdArgs([
+    '--harnesses',
+    'codex,dsh',
+    '--dsh-root',
+    'C:/dsh',
+    '--guard-timeout-ms',
+    '750',
+    '--max-wait-ms',
+    '25',
+  ]);
+  assert.equal(multi.guardTimeoutMs, 750);
+  assert.equal(multi.maxWaitMs, 25);
+
+  for (const value of ['0', '-1', '1.5', 'abc']) {
+    assertUsage(() =>
+      parseWaxdArgs(['--harness', 'codex', '--guard-timeout-ms', value]),
+    );
+  }
+  for (const value of ['-1', '1.5', 'abc']) {
+    assertUsage(() =>
+      parseWaxdArgs(['--harness', 'codex', '--max-wait-ms', value]),
+    );
+  }
 });

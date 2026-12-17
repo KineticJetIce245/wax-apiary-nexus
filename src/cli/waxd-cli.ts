@@ -31,6 +31,10 @@ interface WaxdCommonCommand {
   readonly sessionTtlMs: number;
   /** Sweep period; only used when `sessionTtlMs > 0`. */
   readonly sessionSweepIntervalMs: number;
+  /** Native guard timeout; positive integer milliseconds. */
+  readonly guardTimeoutMs: number;
+  /** Host quiet-observation bound; non-negative integer milliseconds. */
+  readonly maxWaitMs: number;
 }
 
 /** One daemon serving one or more harnesses from one state root. */
@@ -69,7 +73,8 @@ const WAXD_USAGE =
   'usage: waxd (--harness <codex|dsh> | --harnesses <codex,dsh>) ' +
   '[--codex-exe <path>] [--dsh-root <path>] [--state-root <dir>] ' +
   '[--apiary <id>] [--daemon-dir <dir>] [--port <n>] ' +
-  '[--session-ttl-ms <n>] [--session-sweep-interval-ms <n>]';
+  '[--session-ttl-ms <n>] [--session-sweep-interval-ms <n>] ' +
+  '[--guard-timeout-ms <n>] [--max-wait-ms <n>]';
 
 const WAXD_VALUE_FLAGS = new Set([
   '--harness',
@@ -82,6 +87,8 @@ const WAXD_VALUE_FLAGS = new Set([
   '--port',
   '--session-ttl-ms',
   '--session-sweep-interval-ms',
+  '--guard-timeout-ms',
+  '--max-wait-ms',
 ]);
 
 const DEFAULT_STATE_ROOT = '~/.wax';
@@ -90,6 +97,8 @@ const DEFAULT_APIARY = 'default';
 /** Two hours, matching the daemon's idle-session cleanup policy. */
 const DEFAULT_SESSION_TTL_MS = 7_200_000;
 const DEFAULT_SESSION_SWEEP_INTERVAL_MS = 60_000;
+const DEFAULT_GUARD_TIMEOUT_MS = 120_000;
+const DEFAULT_MAX_WAIT_MS = 30_000;
 
 export function parseWaxdArgs(
   argv: readonly string[],
@@ -120,21 +129,8 @@ export function parseWaxdArgs(
   const apiary = parsed.flags.get('--apiary') ?? DEFAULT_APIARY;
   const daemonDir = parsed.flags.get('--daemon-dir') ?? DEFAULT_DAEMON_DIR;
   const port = rawPort === undefined ? 0 : parsePort(rawPort);
-  const rawSessionTtlMs = parsed.flags.get('--session-ttl-ms');
-  const rawSessionSweepIntervalMs = parsed.flags.get('--session-sweep-interval-ms');
-  const sessionTtlMs =
-    rawSessionTtlMs === undefined
-      ? DEFAULT_SESSION_TTL_MS
-      : parseNonNegativeInteger(rawSessionTtlMs, '--session-ttl-ms');
-  const sessionSweepIntervalMs =
-    rawSessionSweepIntervalMs === undefined
-      ? DEFAULT_SESSION_SWEEP_INTERVAL_MS
-      : parseNonNegativeInteger(rawSessionSweepIntervalMs, '--session-sweep-interval-ms');
-  if (sessionTtlMs > 0 && sessionSweepIntervalMs === 0) {
-    throw new CliUsageError(
-      '--session-sweep-interval-ms must be positive when --session-ttl-ms is enabled',
-    );
-  }
+  const { sessionTtlMs, sessionSweepIntervalMs, guardTimeoutMs, maxWaitMs } =
+    parseWaxdLimits(parsed.flags);
   const sessionOptions = { sessionTtlMs, sessionSweepIntervalMs };
 
   if (rawHarnesses !== undefined) {
@@ -165,6 +161,8 @@ export function parseWaxdArgs(
       daemonDir,
       port,
       ...sessionOptions,
+      guardTimeoutMs,
+      maxWaitMs,
     };
   }
 
@@ -186,7 +184,45 @@ export function parseWaxdArgs(
     daemonDir,
     port,
     ...sessionOptions,
+    guardTimeoutMs,
+    maxWaitMs,
   };
+}
+
+interface WaxdLimitOptions {
+  readonly sessionTtlMs: number;
+  readonly sessionSweepIntervalMs: number;
+  readonly guardTimeoutMs: number;
+  readonly maxWaitMs: number;
+}
+
+function parseWaxdLimits(flags: ReadonlyMap<string, string>): WaxdLimitOptions {
+  const rawSessionTtlMs = flags.get('--session-ttl-ms');
+  const rawSessionSweepIntervalMs = flags.get('--session-sweep-interval-ms');
+  const sessionTtlMs =
+    rawSessionTtlMs === undefined
+      ? DEFAULT_SESSION_TTL_MS
+      : parseNonNegativeInteger(rawSessionTtlMs, '--session-ttl-ms');
+  const sessionSweepIntervalMs =
+    rawSessionSweepIntervalMs === undefined
+      ? DEFAULT_SESSION_SWEEP_INTERVAL_MS
+      : parseNonNegativeInteger(rawSessionSweepIntervalMs, '--session-sweep-interval-ms');
+  if (sessionTtlMs > 0 && sessionSweepIntervalMs === 0) {
+    throw new CliUsageError(
+      '--session-sweep-interval-ms must be positive when --session-ttl-ms is enabled',
+    );
+  }
+  const rawGuardTimeoutMs = flags.get('--guard-timeout-ms');
+  const guardTimeoutMs =
+    rawGuardTimeoutMs === undefined
+      ? DEFAULT_GUARD_TIMEOUT_MS
+      : parsePositiveInteger(rawGuardTimeoutMs, '--guard-timeout-ms');
+  const rawMaxWaitMs = flags.get('--max-wait-ms');
+  const maxWaitMs =
+    rawMaxWaitMs === undefined
+      ? DEFAULT_MAX_WAIT_MS
+      : parseNonNegativeInteger(rawMaxWaitMs, '--max-wait-ms');
+  return { sessionTtlMs, sessionSweepIntervalMs, guardTimeoutMs, maxWaitMs };
 }
 
 function parseHarnessList(raw: string): readonly HarnessKind[] {
@@ -230,6 +266,17 @@ function parseNonNegativeInteger(raw: string, flag: string): number {
   return value;
 }
 
+function parsePositiveInteger(raw: string, flag: string): number {
+  if (!/^[0-9]+$/.test(raw)) {
+    throw new CliUsageError(`${flag} must be a positive integer`);
+  }
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw new CliUsageError(`${flag} must be a positive integer`);
+  }
+  return value;
+}
+
 function adapterRequest(
   harness: HarnessKind,
   command: WaxdCommand,
@@ -259,7 +306,6 @@ export async function runWaxdCli(
 ): Promise<number> {
   const out = deps.stdout ?? ((line: string) => process.stdout.write(`${line}\n`));
   const err = deps.stderr ?? ((line: string) => process.stderr.write(`${line}\n`));
-
   let command: WaxdCommand;
   try {
     command = parseWaxdArgs(argv, deps.env);
@@ -270,7 +316,6 @@ export async function runWaxdCli(
     }
     throw error;
   }
-
   const controller = new AbortController();
   const onSignal = (): void => {
     controller.abort();
@@ -344,6 +389,8 @@ export async function runWaxdCli(
       apiary: command.apiary,
       daemonDir: command.daemonDir,
       port: command.port,
+      guardTimeoutMs: command.guardTimeoutMs,
+      maxWaitMs: command.maxWaitMs,
       bindingStore,
       catalog,
       sessionIdleTtlMs: command.sessionTtlMs,

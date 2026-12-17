@@ -297,8 +297,9 @@ export type TriggerSchedule =
   | { kind: 'every'; everyMs: number };
 
 /**
- * A scheduled trigger names a task node: forager, worker, or user. A scheduled
- * user target opens a Hover; the control answer surface completes it without a TTY.
+ * A scheduled trigger names any node in the composition. A scheduled control
+ * node applies its own rules to the delivered Value; a scheduled user target
+ * opens a Hover that the control answer surface completes without a TTY.
  */
 export interface TriggerDefinition {
   id: string;

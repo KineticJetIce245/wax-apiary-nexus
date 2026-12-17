@@ -122,7 +122,11 @@ guards, sessions, and dispatch as an ephemeral single-forager graph. Public
 R23 relaxations (empty target sets, duplicate ordered targets, empty cleave
 path arrays) and worker cwd freedom without a project directory plus
 configurable `worker.config.outputLimitBytes` (default 65536 bytes) are
-implemented (M20a2). The following approved directions and resolved design
+implemented (M20a2). M20a3 implements schedules targeting any Bee including
+control Bees (C1), waxd `--guard-timeout-ms` (default 120000) and
+`--max-wait-ms` (default 30000) with matching ControlServer/host options
+(C3/D10), and trigger/answer lazy-load whenever only `live.json` exists with
+Honey optional (H10). The following approved directions and resolved design
 details are **not yet implemented**; DESIGN-DETAILS records their exact status
 and planned slice where assigned:
 
@@ -131,7 +135,6 @@ and planned slice where assigned:
   non-image attachments actually delivered;
 - forager prompt/read decoupling, removal of built-in reads and the synthetic
   attachment prompt, and empty-prompt no-submit;
-- schedules targeting control Bees as well as task Bees;
 - gather packet queues bounded by `assembleQueueMax` (default 256), reserved
   `default` config, ordinary-type fallback maps, batch-only `typeQueueMax`
   (default 256), merged-value `lastOutput`, `schemaVersion: 2` without written
@@ -143,10 +146,7 @@ and planned slice where assigned:
 - arbitrary ephemeral dispatch graphs, typed missing-session errors, guaranteed
   non-addressability, Rest-plus-no-future cleanup and an ownerless reply
   receiver;
-- `guardTimeoutMs`/`--guard-timeout-ms` (default 120000) and host
-  `maxWaitMs`/`--max-wait-ms` (default 30000) waxd options, plus the approved
-  observability wiring, log file, counters and query surface;
-- lazy-load when only `live.json` exists;
+- the approved observability wiring, log file, counters and query surface;
 - Honey layout under `lives/<liveId>/honey/...` with migration of existing
   apiaries-path state.
 

@@ -14,6 +14,7 @@ import {
   DEFAULT_DAEMON_DIR,
   DEFAULT_GRAPH_SWEEP_INTERVAL_MS,
   DEFAULT_MAX_BODY_BYTES,
+  DEFAULT_MAX_WAIT_MS,
   DEFAULT_SESSION_SWEEP_INTERVAL_MS,
   LOOPBACK_HOST,
   MAX_TOKEN_LENGTH,
@@ -46,6 +47,7 @@ export class ControlServerContext {
   readonly sessionSweepIntervalMs: number;
   readonly graphSweepIntervalMs: number;
   readonly guardTimeoutMs: number;
+  readonly maxWaitMs: number;
 
   state: 'idle' | 'starting' | 'running' | 'stopping' = 'idle';
   server: Server | undefined;
@@ -145,10 +147,9 @@ export class ControlServerContext {
       options.graphSweepIntervalMs ?? DEFAULT_GRAPH_SWEEP_INTERVAL_MS,
       'graphSweepIntervalMs',
     );
-    this.guardTimeoutMs = validatePositiveInteger(
-      options.guardTimeoutMs ?? DEFAULT_GUARD_TIMEOUT_MS,
-      'guardTimeoutMs',
-    );
+    const timeouts = validateTimeouts(options);
+    this.guardTimeoutMs = timeouts.guardTimeoutMs;
+    this.maxWaitMs = timeouts.maxWaitMs;
 
     if (options.token !== undefined) {
       if (
@@ -196,4 +197,20 @@ export class ControlServerContext {
   sweepGraphs(): Promise<SweepReport> {
     return this.requireLiveHiveHost().sweep();
   }
+}
+
+function validateTimeouts(options: ControlServerOptions): {
+  readonly guardTimeoutMs: number;
+  readonly maxWaitMs: number;
+} {
+  return {
+    guardTimeoutMs: validatePositiveInteger(
+      options.guardTimeoutMs ?? DEFAULT_GUARD_TIMEOUT_MS,
+      'guardTimeoutMs',
+    ),
+    maxWaitMs: validateNonNegativeInteger(
+      options.maxWaitMs ?? DEFAULT_MAX_WAIT_MS,
+      'maxWaitMs',
+    ),
+  };
 }

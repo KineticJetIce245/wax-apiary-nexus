@@ -145,6 +145,40 @@ test('B at schedule wakes once on the fake clock', async (t) => {
   assert.match(adapter.prompts[0] ?? '', /tick/);
 });
 
+test('B schedule targets a control bee with the empty placeholder input', async (t) => {
+  const { adapter, service, timers } = await setupScheduler(t);
+  await service.new({
+    schemaVersion: 1,
+    liveId: 'control-scheduled',
+    bees: {
+      gate: {
+        kind: 'condition',
+        config: { when: { path: 'message', equals: '' } },
+        outgoing: ['yes', 'no'],
+      },
+      only: {
+        kind: 'forager',
+        config: { connection: 'fake', prompt: 'routed {{message}}' },
+        outgoing: [],
+      },
+      missed: {
+        kind: 'forager',
+        config: { connection: 'fake', prompt: 'missed {{message}}' },
+        outgoing: [],
+      },
+    },
+    beelines: {
+      yes: { fromBee: 'gate', toBee: 'only', when: 'true' },
+      no: { fromBee: 'gate', toBee: 'missed', when: 'false' },
+    },
+    bindings: {},
+    schedules: [{ scheduleId: 'tick', targetBee: 'gate', everyMs: 1_000 }],
+  });
+  timers.advance(1_000);
+  await waitFor(() => adapter.prompts.length === 1);
+  assert.match(adapter.prompts[0] ?? '', /routed/);
+});
+
 test('B every schedule failure is not replayed within one occurrence', async (t) => {
   const { adapter, service, timers } = await setupScheduler(t, {
     terminal: 'failed',

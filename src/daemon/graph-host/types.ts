@@ -24,7 +24,7 @@ export interface LiveHiveHostOptions {
    * failure is reported as metadata and never changes residency.
    */
   readonly catalog?: LiveHiveCatalog;
-  /** Native guard timeout, shared with the control broker; default 1h. */
+  /** Native guard timeout, shared with the control broker; default 120s. */
   readonly guardTimeoutMs?: number;
   /** Test seam for scheduler timers. */
   readonly schedulerTimers?: SchedulerTimers;

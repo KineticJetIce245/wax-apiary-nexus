@@ -26,8 +26,8 @@ export interface LiveHiveServiceOptions {
   readonly dispatchService?: DispatchService;
   readonly defaultHarness?: string;
   /**
-   * Durable snapshot lookup. Delivery lazy-load only resumes an unloaded
-   * LiveHive when both `live.json` and this snapshot exist.
+   * Durable snapshot lookup. Delivery lazy-load restores this snapshot when it
+   * exists and otherwise starts an empty field.
    */
   readonly honeyForGraph?: (liveId: string) => HoneyStore;
 }
@@ -153,8 +153,9 @@ export class LiveHiveService {
   /**
    * Deliver one Pheromone to a bee. The call only hands the input to the field
    * and resolves; execution continues in the background. An unloaded LiveHive
-   * with `live.json` and a Honey snapshot is loaded first. A session shared with
-   * other LiveHives is serialized by the harness adapter, not by this method.
+   * whose `live.json` exists is loaded first, from honey when present or an
+   * empty field otherwise. A session shared with other LiveHives is serialized
+   * by the harness adapter, not by this method.
    */
   async trigger(liveId: string, beeId: string, input: string | Value): Promise<void> {
     this.repository.requireLiveId(liveId);
@@ -163,7 +164,7 @@ export class LiveHiveService {
       this.repository,
       this.options.honeyForGraph,
       liveId,
-      (id) => this.load(id),
+      (id, restoreHoney) => (restoreHoney ? this.load(id) : this.loadWithoutSnapshot(id)),
     );
     await this.options.liveHiveHost.trigger(liveId, beeId, packageInput(input));
   }
@@ -180,7 +181,7 @@ export class LiveHiveService {
       this.repository,
       this.options.honeyForGraph,
       liveId,
-      (id) => this.load(id),
+      (id, restoreHoney) => (restoreHoney ? this.load(id) : this.loadWithoutSnapshot(id)),
     );
     await this.options.liveHiveHost.answer(liveId, beeId, packageInput(input), token);
   }
@@ -282,15 +283,26 @@ export class LiveHiveService {
     syncBindings(this.options.liveHiveHost, this.repository, live);
     return status;
   }
+
+  private async loadWithoutSnapshot(liveId: string): Promise<LiveHiveStatus> {
+    const live = this.repository.readLive(this.repository.pathFor(liveId), liveId);
+    this.repository.cacheSet(live);
+    try {
+      return await this.start(live, undefined, undefined, false);
+    } catch (error) {
+      this.repository.cacheDelete(liveId);
+      throw error;
+    }
+  }
 }
 
-/** Delivery lazy-load for trigger/answer: live.json plus a Honey snapshot. */
+/** Delivery lazy-load for trigger/answer: `live.json` is sufficient. */
 async function ensureLoaded(
   host: LiveHiveHost,
   repository: LiveHiveRepository,
   honeyForGraph: ((liveId: string) => HoneyStore) | undefined,
   liveId: string,
-  load: (id: string) => Promise<unknown>,
+  load: (id: string, restoreHoney: boolean) => Promise<unknown>,
 ): Promise<void> {
   if (host.statusOf(liveId) !== undefined) {
     return;
@@ -298,11 +310,9 @@ async function ensureLoaded(
   if (repository.tryReadLive(liveId) === undefined) {
     return;
   }
-  if (honeyForGraph?.(liveId).exists() !== true) {
-    return;
-  }
+  const restoreHoney = honeyForGraph?.(liveId).exists() === true;
   try {
-    await load(liveId);
+    await load(liveId, restoreHoney);
   } catch (error) {
     // A concurrent delivery may have loaded it first; only a still-unloaded id
     // is a real lazy-load failure.

@@ -62,7 +62,8 @@ export interface Beeline {
 
 /**
  * One time configuration; it is not an execution identity. A scheduled wake
- * uses the existing empty text input because the B schedule has no input field.
+ * may target any Bee and uses the existing empty text input because the B
+ * schedule has no input field.
  */
 export interface Schedule {
   readonly scheduleId: string;

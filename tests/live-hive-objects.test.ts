@@ -196,14 +196,11 @@ test('LiveHive validation enforces at/every, targets, ids and instants', () => {
     },
     beelines: base.beelines,
   };
-  assert.throws(
-    () =>
-      parseLiveHive({
-        ...control,
-        schedules: [{ scheduleId: 'gate', targetBee: 'gate', everyMs: 1_000 }],
-      }),
-    /cannot be woken/,
-  );
+  const scheduled = parseLiveHive({
+    ...control,
+    schedules: [{ scheduleId: 'gate', targetBee: 'gate', everyMs: 1_000 }],
+  });
+  assert.equal(scheduled.schedules?.[0]?.targetBee, 'gate');
 });
 
 test('BeeBinding helpers derive from live.bindings and never mutate the input', () => {

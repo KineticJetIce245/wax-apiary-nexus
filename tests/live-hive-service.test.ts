@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
 import {
@@ -329,4 +329,82 @@ test('answer lazy-loads an unloaded live and its persisted user hover', async (t
     harness.host.outputsOf('ask-live').get('ask'),
     { message: 'Ada' },
   );
+});
+
+test('trigger lazy-loads a live.json-only hive from an empty field without Honey', async (t) => {
+  const harness = setup(t);
+  const live = await boundLive(harness);
+  const id = 'disk-trigger';
+  const livePath = join(harness.root, 'lives', id, 'live.json');
+  new LiveHiveStore(livePath).save({ ...live, liveId: id });
+  const honey = HoneyStore.forComposition(harness.root, 'apiary', id);
+  assert.equal(existsSync(livePath), true);
+  assert.equal(honey.exists(), false);
+  assert.equal(harness.host.statusOf(id), undefined);
+
+  await triggerNow(harness.host, harness.service, id, 'draft', 'first');
+  assert.notEqual(harness.host.statusOf(id), undefined);
+  assert.equal(harness.host.statusOf(id)?.rest, true);
+  assert.deepEqual(harness.host.outputsOf(id).get('done'), { message: 'dispatched' });
+});
+
+test('answer lazy-loads a live.json-only hive before rejecting a missing hover', async (t) => {
+  const harness = setup(t);
+  const id = 'disk-answer';
+  const live: LiveHive = {
+    schemaVersion: 1,
+    liveId: id,
+    bees: {
+      ask: {
+        kind: 'user',
+        config: { modality: 'text', prompt: 'Name?' },
+        outgoing: [],
+      },
+    },
+    beelines: {},
+    bindings: {},
+  };
+  new LiveHiveStore(join(harness.root, 'lives', id, 'live.json')).save(live);
+  const honey = HoneyStore.forComposition(harness.root, 'apiary', id);
+  assert.equal(honey.exists(), false);
+  assert.equal(harness.host.statusOf(id), undefined);
+
+  await assert.rejects(harness.service.answer(id, 'ask', 'Ada'), /no-hover/);
+  assert.notEqual(harness.host.statusOf(id), undefined);
+  assert.equal(harness.host.statusOf(id)?.rest, true);
+});
+
+test('delivery without live.json remains not loaded for trigger and answer', async (t) => {
+  const harness = setup(t);
+  assert.equal(existsSync(join(harness.root, 'lives', 'ghost', 'live.json')), false);
+  await assert.rejects(harness.service.trigger('ghost', 'draft', 'x'), /Graph is not loaded/);
+  await assert.rejects(harness.service.answer('ghost', 'ask', 'x'), /Graph is not loaded/);
+  assert.equal(harness.host.statusOf('ghost'), undefined);
+});
+
+test('lazy-load still fails closed for an existing incompatible Honey snapshot', async (t) => {
+  const harness = setup(t);
+  const id = 'bad-honey';
+  const live: LiveHive = {
+    schemaVersion: 1,
+    liveId: id,
+    bees: {
+      only: {
+        kind: 'forager',
+        config: { connection: 'fake', prompt: 'run {{message}}' },
+        outgoing: [],
+        sessionMode: 'always_fresh',
+      },
+    },
+    beelines: {},
+    bindings: {},
+  };
+  new LiveHiveStore(join(harness.root, 'lives', id, 'live.json')).save(live);
+  const honey = HoneyStore.forComposition(harness.root, 'apiary', id);
+  mkdirSync(dirname(honey.paths.field), { recursive: true });
+  writeFileSync(honey.paths.field, '{"schemaVersion":1}', 'utf8');
+  assert.equal(honey.exists(), true);
+
+  await assert.rejects(harness.service.trigger(id, 'only', 'x'), /Failed to load Honey/);
+  assert.equal(harness.host.statusOf(id), undefined);
 });

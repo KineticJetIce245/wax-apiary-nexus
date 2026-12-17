@@ -82,10 +82,6 @@ function requireTarget(
     issues.push(`${path}: unknown bee '${target}'`);
     return undefined;
   }
-  if (bee.kind !== 'forager' && bee.kind !== 'worker' && bee.kind !== 'user') {
-    issues.push(`${path}: bee '${target}' cannot be woken`);
-    return undefined;
-  }
   return target;
 }
 

@@ -103,11 +103,6 @@ export function parseTriggers(
       if (node === undefined) {
         issues.push(`${path}.target: unknown node '${target}'`);
         valid = false;
-      } else if (node.kind !== 'forager' && node.kind !== 'worker' && node.kind !== 'user') {
-        issues.push(
-          `${path}.target: scheduled trigger target '${target}' must be a forager, worker or user node, got '${node.kind}'`,
-        );
-        valid = false;
       }
     }
 

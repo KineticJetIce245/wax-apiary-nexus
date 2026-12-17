@@ -186,12 +186,11 @@ Schedule = { scheduleId: string, targetBee: beeId, at: string } // exactly one
 
 - `at` is an ISO-8601 instant with `Z` or explicit offset; timezone-less time
   is rejected. `everyMs >= 1000` applies through the runtime parser.
-- Current validation and runtime both restrict `targetBee` to
-  `forager`/`worker`/`user`.
-- **Planned (M20), C1:** any loaded Bee may be a schedule target, including
-  control bees (`gather`, `spread`, `condition`, `counter`, etc.). Remove the
-  task-only restriction in both schema/config validation and runtime trigger
-  validation.
+- **Any Bee target (C1, implemented M20a3):** `targetBee` may be any defined
+  Bee, including control bees (`gather`, `spread`, `condition`, `counter`,
+  etc.). The former task-only restriction is removed from schema/config
+  validation and runtime trigger validation; a scheduled control Bee applies
+  its own rules to the delivered Value.
 - Current delivery Value is the fixed placeholder `{ message: "" }`.
 - **TBD (H14):** schedule input becomes a Value template defined on the
   schedule with time-related variables (for example current time and time
@@ -571,8 +570,8 @@ Current implementation (gather baseline origin `ac60d2d`):
 - External `trigger` delivery may enter any loaded Bee as the entry Bee,
   including control bees (they apply their own rules to the delivered Value).
   `answer` is restricted to the Bee currently holding a user hover.
-- Current schedule target restriction to task bees is temporary and is
-  replaced by the any-Bee rule in §2.3 (**Planned M20, C1**).
+- A schedule may target any loaded Bee, including control bees (C1, implemented
+  M20a3, as in §2.3).
 
 ### 7.2 Pacing and receptor policies
 
@@ -615,24 +614,23 @@ Current implementation (gather baseline origin `ac60d2d`):
   without cancelling, dropping or replaying anything.
 - Host option `maxWaitMs` defaults to **30000 ms** and bounds host observation
   for `settle`/save/dispatch. It is not an execution timeout. Explicit `unload`
-  snapshots immediately and does not wait for it. **Planned (M20 A1):** expose
-  the same setting as waxd CLI `--max-wait-ms` (default 30000); the host
-  option name `maxWaitMs` is fixed.
+  snapshots immediately and does not wait for it. The same setting is exposed
+  as waxd CLI `--max-wait-ms <ms>` (non-negative integer, default 30000) and
+  ControlServer option `maxWaitMs` (implemented M20a3); the host option name
+  `maxWaitMs` is fixed and 0 means no waiting.
 
 ## 8. Guards and approvals
 
-**Approved / implemented** except configuration exposure and later error-handling
-notes.
+**Approved / implemented** except later error-handling notes.
 
 - An approval request opens a guard hover with token `gd_<uuid>` and pending
   metadata `{ requestId, executionId, summary, options, createdAt, liveId?,
   beeId?, sessionId? }`.
 - Guard timeout default is **120000 ms** (120 s; C3/H6/D8), with fixed option
   name `guardTimeoutMs` on waxd/ControlServer/Host/runtime and positive-integer
-  validation. **Planned (M20 A1):** expose it as waxd CLI
-  `--guard-timeout-ms <ms>` with default **120000**. Current internals already
-  accept `guardTimeoutMs` defaulting to 120000; waxd CLI does not yet expose
-  the flag.
+  validation. It is exposed as waxd CLI `--guard-timeout-ms <ms>` with default
+  **120000** (implemented M20a3); ControlServer passes the setting to both the
+  host/runtime and the GuardBroker fallback.
 - The **runtime timeout is the sole effective guard deadline**. The control
   broker's fallback timer has the same default only to protect against a missed
   runtime notification; it must not become a second policy deadline. The
@@ -894,6 +892,7 @@ waxd (--harness <codex|dsh> | --harnesses <codex,dsh>) [options]
   options: --codex-exe <path> --dsh-root <path> --state-root <dir>
            --apiary <id> --daemon-dir <dir> --port <n>
            --session-ttl-ms <n> --session-sweep-interval-ms <n>
+           --guard-timeout-ms <n> --max-wait-ms <n>
 
 wax live list|new <live.json>|load <liveId> [path]|instantiate <templateId> <liveId>|
          save <liveId>|unload <liveId>|migrate <liveId> <live.json>|inspect <liveId>
@@ -909,11 +908,12 @@ wax session list|close <sessionId>|sweep
 - `wax live inspect <liveId> --json` prints raw inspect response. Delivery
   commands report accepted only (`accepted` or `{ok:true}` with `--json`),
   never outputs or ids.
-- **Planned (M20 A1) waxd options:** `--guard-timeout-ms <ms>` exposes the
-  `guardTimeoutMs` option (positive integer, default **120000**);
-  `--max-wait-ms <ms>` exposes host `maxWaitMs` (using the host option's
-  integer validation, default **30000**). Current waxd CLI does not yet list
-  these flags.
+- **Waxd timeout options (implemented M20a3; C3/D10):** `--guard-timeout-ms <ms>`
+  exposes positive-integer `guardTimeoutMs` (default **120000**);
+  `--max-wait-ms <ms>` exposes host `maxWaitMs` using the host option's
+  non-negative-integer validation (default **30000**, 0 means no waiting).
+  ControlServer accepts both options and threads them into the host/runtime
+  and the GuardBroker fallback.
 - `--harness` filters/validates adapters, not a per-harness daemon selector.
 - Removed commands (`wax wake`, `wax live wake`, `wax queue`, `wax run`, `wax
   daemon`, `wax status/log/honey/composition/mcp`, etc.) are usage errors exit
@@ -1037,15 +1037,15 @@ Current `field.json` schema v2:
 
 ### 12.4 Load, save, unload, lazy loading and migration
 
-- `load`: read `live.json` and Honey; memory becomes authoritative. Disk
-  changes while loaded are ignored until save/unload. If Honey is missing, an
-  empty field starts in current code only when explicit load is called.
-- **Lazy load final (H10, Planned M20):** on trigger/answer or late native
-  result, if only `live.json` exists, lazily load the LiveHive and start from
-  an empty field when no Honey snapshot exists. Honey is optional, not a lazy
-  load precondition. Current code requires `live.json` and Honey `field.json`
-  both exist before lazy loading; otherwise the live is not loaded for delivery
-  (typically not-found).
+- `load`: read `live.json` and Honey when present; memory becomes authoritative.
+  Disk changes while loaded are ignored until save/unload. A missing Honey
+  snapshot starts an empty field.
+- **Lazy load (H10, implemented M20a3):** on trigger/answer, an unloaded
+  LiveHive is loaded whenever its `live.json` exists. If a Honey snapshot exists
+  it restores as before; if no Honey snapshot exists the graph loads with an
+  empty field (`restoreHoney: false`). Incompatible existing Honey still fails
+  closed; missing `live.json` remains not-found. Honey is optional, not a lazy
+  load precondition.
 - `save`: host settles current work up to `maxWaitMs`, snapshots field and
   scheduler to Honey (if configured), then updates `live.json`; a failed flush
   leaves memory intact. Does not persist last output or adapter queue.
@@ -1153,9 +1153,9 @@ Until replaced:
 | Gather `assembleQueueMax` | Positive integer, default 256; incomplete packets/groups across all keys for that gather; overflow typed `GatherInputError` log + drop | Planned M20 B2 |
 | Tombstones | Current 64 closed keyed groups / 1 h | Removed by approval D5; `schemaVersion` stays 2, writer emits none, legacy entries ignored; Planned M20 |
 | Receptor overflow | Current default `reject`; `block` default timeout 30 s, FIFO waiting | Current implementation; final defaults/order D6/D7 TBD |
-| Guard timeout | Option `guardTimeoutMs`, default 120000 ms; waxd CLI `--guard-timeout-ms`; runtime sole deadline, broker fallback only | Default/semantics C3/H6 approved; CLI/config exposure Planned M20 A1 |
+| Guard timeout | Option `guardTimeoutMs`, default 120000 ms; waxd CLI `--guard-timeout-ms`; runtime sole deadline, broker fallback only | Default/semantics C3/H6 approved; CLI/config exposure implemented M20a3 |
 | Idle LiveHive TTL | 30 min with Honey configured, configurable; 0 = disabled; pending Guard blocks unload | Approved D9 |
-| Host `maxWaitMs` | Default 30000 ms; waxd CLI `--max-wait-ms`; observation bound for settle/save/dispatch | Approved D10; CLI exposure Planned M20 A1 |
+| Host `maxWaitMs` | Default 30000 ms; waxd CLI `--max-wait-ms` (non-negative integer, 0 = no waiting); observation bound for settle/save/dispatch | Approved D10; implemented M20a3 |
 | Waxd state root | `~/.wax` | Approved D11 |
 | Waxd daemon dir | `~/.wax/waxd` | Approved D11 |
 | Waxd apiary | `default` | Approved D11 |
@@ -1207,11 +1207,12 @@ not an optional cleanup:
   prompt and 25 MiB DSH cap.
 - [ ] Rename schema-visible rules already covered by public docs; keep
   `live.json`/HiveTemplate top-level lenient, subobject/Honey strict.
-- [ ] Schedule any Bee including control kinds; schedule input template remains
-  TBD until H14 design.
+- [x] Schedule any Bee including control kinds (M20a3 C1); schedule input
+  template remains TBD until H14 design.
 - [ ] Dispatch redesign: arbitrary graph/node, typed missing-session errors,
   non-addressable ephemeral graphs, ownerless receiver, Rest+no-future cleanup.
-- [ ] Guard timeout external waxd/CLI configuration; default 120 s retained.
+- [x] Guard timeout external waxd/CLI configuration; default 120 s retained
+  (M20a3 C3).
 - [ ] Gather redesign: reserved `default`, ordered first-hit matching, queued
   packets/group bounded by `assembleQueueMax` (default 256), per-ordinary-type
   `fallback` map, batch-only `typeQueueMax` (default 256), merged full
@@ -1227,14 +1228,14 @@ not an optional cleanup:
   targets, empty cleave path arrays (M20a2 R23).
 - [x] `live.json` `runtime.minIntervalMs` default 500, per-Bee `minIntervalMs`,
   and `runtime.queueMax` default 1024 (M20 A1/A3).
-- [ ] Guard timeout `--guard-timeout-ms` default 120000 and host
-  `--max-wait-ms` default 30000.
+- [x] Guard timeout `--guard-timeout-ms` default 120000 and host
+  `--max-wait-ms` default 30000 (M20a3 C3/D10).
 - [ ] `fresh_once` lazy creation -> write `bindings[nodeId] = sessionId` into
   `live.json` after first successful trigger, stop reading/writing
   `graph-bindings.json` and leave the old file untouched; remove busy checks
   and `allowBusySessions`; decouple unload from waiter; late-result/unload TBD
   redesign.
-- [ ] Lazy load when only `live.json` exists (Honey optional).
+- [x] Lazy load when only `live.json` exists (Honey optional) (M20a3 H10).
 - [ ] H11 in-place topology editing design; retire or redefine current migrate.
 - [ ] H10/H12/H13 consistency and Honey layout migration to
   `lives/<liveId>/honey/...`.
@@ -1252,7 +1253,7 @@ not an optional cleanup:
 3. In-place topology editing semantics and retirement of unload/reload migrate
    (H11).
 4. Schedule value template with time variables and persistence of last-fire
-   times (H14); schedule target C1 is decided.
+   times (H14); schedule target C1 is implemented (M20a3).
 5. Dispatch ephemeral graph construction details and ownerless reply receiver
    design (C5e); typed missing-session error rule is decided.
 6. Honey layout migration plan from apiaries path to lives path; existing

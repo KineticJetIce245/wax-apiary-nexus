@@ -54,6 +54,11 @@ export interface ControlServerOptions {
   readonly catalog?: LiveHiveCatalog;
   /** Native guard decision timeout; defaults to 120s. */
   readonly guardTimeoutMs?: number;
+  /**
+   * Host quiet-observation budget for settle/save/dispatch; non-negative
+   * integer, default 30_000 ms. 0 means no waiting.
+   */
+  readonly maxWaitMs?: number;
   /** Root for `<livesRoot>/<liveId>/live.json`; defaults under stateRoot. */
   readonly livesRoot?: string;
   /** Directory of `<templateId>.json` templates; defaults under stateRoot. */

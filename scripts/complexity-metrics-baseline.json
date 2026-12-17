@@ -107,8 +107,8 @@
       "parameters": 2
     },
     "src/cli/waxd-cli.ts::function parseWaxdArgs": {
-      "lines": 97,
-      "cyclomatic": 30,
+      "lines": 88,
+      "cyclomatic": 26,
       "nesting": 3,
       "parameters": 2
     },
@@ -179,8 +179,8 @@
       "parameters": 4
     },
     "src/control/server-context.ts::constructor ControlServerContext": {
-      "lines": 100,
-      "cyclomatic": 32,
+      "lines": 99,
+      "cyclomatic": 31,
       "nesting": 2,
       "parameters": 1
     },
@@ -295,14 +295,8 @@
       "nesting": 3,
       "parameters": 3
     },
-    "src/runtime/definition-triggers.ts::arrow <anonymous@77>": {
-      "lines": 50,
-      "cyclomatic": 12,
-      "nesting": 3,
-      "parameters": 2
-    },
     "src/runtime/definition-triggers.ts::function parseTriggers": {
-      "lines": 69,
+      "lines": 64,
       "cyclomatic": 3,
       "nesting": 1,
       "parameters": 3
@@ -510,7 +504,7 @@
       "nesting": 0,
       "parameters": 1
     },
-    "tests/control-server-lives.test.ts::arrow <anonymous@63>": {
+    "tests/control-server-lives.test.ts::arrow <anonymous@64>": {
       "lines": 125,
       "cyclomatic": 3,
       "nesting": 2,
@@ -817,7 +811,7 @@
       "parameters": 0
     },
     "tests/live-hive-objects.test.ts::arrow <anonymous@144>": {
-      "lines": 64,
+      "lines": 61,
       "cyclomatic": 1,
       "nesting": 0,
       "parameters": 0

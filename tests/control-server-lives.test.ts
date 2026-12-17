@@ -9,6 +9,7 @@ import { DEFAULT_QUEUE_MAX } from '../src/runtime/definition-constants.js';
 import { getJson, postJson, waitForRest } from './support/control-server-http.js';
 import {
   makeEnv,
+  makeServer,
   startServer,
   type TestEnv,
 } from './support/control-server-fixtures.js';
@@ -512,4 +513,59 @@ test('B routes reject bad bodies and unknown live ids with stable errors', async
     { templateId: 'ghost', liveId: 'x' },
   );
   assert.equal(unknownTemplate.status, 404);
+});
+
+test('ControlServer validates maxWaitMs as a non-negative integer option', () => {
+  const env = makeEnv();
+  for (const maxWaitMs of [-1, 1.5, Number.NaN]) {
+    assert.throws(
+      () => makeServer(env, { maxWaitMs }),
+      /maxWaitMs must be a non-negative integer/,
+    );
+  }
+});
+
+test('ControlServer threads configured maxWaitMs into host save observation', async (t) => {
+  const env = makeEnv();
+  const running = await startServer(env, { liveProject: env.project, maxWaitMs: 0 });
+  t.after(async () => {
+    await running.server.stop();
+    await env.workspace.stop();
+  });
+  const live: LiveHive = {
+    schemaVersion: 1,
+    liveId: 'paced-save',
+    bees: {
+      only: {
+        kind: 'forager',
+        config: { connection: 'fake', prompt: 'echo {{message}}' },
+        outgoing: [],
+      },
+    },
+    beelines: {},
+    bindings: {},
+    runtime: { minIntervalMs: 2_000 },
+  };
+  const created = await postJson(running.info.url, running.token, '/lives', { live });
+  assert.equal(created.status, 200, created.text);
+  const first = await postJson(running.info.url, running.token, '/lives/trigger', {
+    liveId: 'paced-save',
+    beeId: 'only',
+    input: 'one',
+  });
+  assert.equal(first.status, 202, first.text);
+  await waitForRest(running.info.url, running.token, 'paced-save');
+  const second = await postJson(running.info.url, running.token, '/lives/trigger', {
+    liveId: 'paced-save',
+    beeId: 'only',
+    input: 'two',
+  });
+  assert.equal(second.status, 202, second.text);
+  const saved = await postJson(running.info.url, running.token, '/lives/save', {
+    liveId: 'paced-save',
+  });
+  assert.equal(saved.status, 200, saved.text);
+  // maxWaitMs 0 observes immediately without waiting for the 2s pacing timer.
+  assert.equal(saved.body?.['status']?.['rest'], false);
+  await waitForRest(running.info.url, running.token, 'paced-save', 4_000);
 });

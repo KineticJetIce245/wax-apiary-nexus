@@ -91,7 +91,7 @@ export class ControlServerLifecycle {
       const broker = guardBroker;
       liveHiveHost = new LiveHiveHost({
         registry: context.registry,
-        guardTimeoutMs: context.guardTimeoutMs,
+        guardTimeoutMs: context.guardTimeoutMs, maxWaitMs: context.maxWaitMs,
         onGuard: (request) => broker.request(request),
         onGuardExpired: (requestId) => broker.expire(requestId),
         ...(context.options.catalog === undefined ? {} : { catalog: context.options.catalog }),

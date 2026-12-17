@@ -367,8 +367,8 @@ Final rules (**Planned M20** where current differs):
 A schedule is an optional saved trigger on a LiveHive, not a Bee kind. It
 targets a Bee and fires `at` (ISO instant) or `everyMs >= 1000`.
 
-- **Planned (M20), C1:** any Bee may be target, including control Bees. The
-  current task-only (`forager`/`worker`/`user`) restriction is removed.
+- **Implemented (C1, M20a3):** any Bee may be target, including control Bees;
+  the former task-only (`forager`/`worker`/`user`) restriction is removed.
 - **Temporary:** current delivery input is `{ message: "" }`.
 - **TBD (H14):** schedule input becomes a Value template with time-related
   variables (current time, time since last activation/fire, etc.); exact field
@@ -416,9 +416,9 @@ Beeline = { beelineId, fromBee, toBee,
 - A native approval is a runtime Guard hover. Runtime deadline is the only
   effective approval deadline; broker fallback timer only protects missed
   notification. Option name is `guardTimeoutMs` on waxd/ControlServer/Host/
-  runtime, default **120000 ms**, positive integer; CLI exposure is planned
-  M20 A1 as waxd `--guard-timeout-ms` (current internals default 120000, waxd
-  CLI flag not yet exposed). Expiry resolves cancelled+expired and uses normal
+  runtime, default **120000 ms**, positive integer; waxd CLI exposes
+  `--guard-timeout-ms <ms>` (implemented M20a3) and its value feeds the runtime
+  and broker fallback. Expiry resolves cancelled+expired and uses normal
   cancel path with `approval-timeout`. Guard needs later review for error
   handling.
 - Guard decision behavior (approved): unknown id 404; expired decision 409
@@ -463,7 +463,9 @@ Beeline = { beelineId, fromBee, toBee,
   running drains and, with bound, pacing timers due inside shared wall-clock
   budget; returns at bound without cancel/drop/replay; without bound ignores
   future pacing. Host option `maxWaitMs` default **30000 ms** (D10); CLI
-  exposure planned M20 A1 as waxd `--max-wait-ms` (default 30000).
+  exposure is waxd `--max-wait-ms <ms>` (non-negative integer, default 30000,
+  0 = no waiting) and ControlServer option `maxWaitMs` (implemented M20a3). It
+  bounds observation only, not execution.
 - `field.json` is snapshot, not event log; contains no run/trace record and no
   lastOutput cache. Restored active waits for its native result and is not
   replayed; user hovers restore; guard hovers do not.
@@ -510,10 +512,11 @@ Beeline = { beelineId, fromBee, toBee,
 - `load` reads `live.json` + Honey; memory becomes authoritative. Disk changes
   while loaded are ignored until save/unload. Old/incompatible Honey fails
   closed 409 `honey-incompatible`, old state preserved.
-- **Lazy load final (H10, Planned M20):** trigger/answer/native result loads an
-  unloaded LiveHive whenever its `live.json` exists; missing Honey snapshot
-  starts from an empty field. Current code requires both `live.json` and
-  Honey snapshot, otherwise does not lazy-load. Idle-unloaded LiveHive remains
+- **Lazy load (H10, implemented M20a3):** trigger/answer loads an unloaded
+  LiveHive whenever its `live.json` exists. If a Honey snapshot exists it
+  restores as before; if no Honey snapshot exists the field starts empty
+  (`restoreHoney: false`); an existing incompatible Honey snapshot still fails
+  closed. Missing `live.json` remains not-found. Idle-unloaded LiveHive remains
   listed and can be loaded again.
 - `save`: settle current work up to host maxWait, snapshot field and scheduler
   to Honey (when configured), then update `live.json`; does not persist last
@@ -621,8 +624,8 @@ GET  /health                    health metadata
 - Error responses `{ ok:false, code, error, ...metadata }`; common codes in
   DESIGN-DETAILS §11.4. Sanitized 500 never includes native/prompt/output text.
 - HTTP limits: default request body 1 MiB; path/id/token limits approved D19b.
-- `POST /lives/trigger`/`answer` lazy-load planned H10 as above. `migrate` is
-  topology replacement only.
+- `POST /lives/trigger`/`answer` lazy-load whenever `live.json` exists (H10,
+  implemented M20a3) as above. `migrate` is topology replacement only.
 
 ## 9. CLI
 
@@ -640,12 +643,13 @@ wax session list|close <sessionId>|sweep
 ```
 
 - Waxd options: `--codex-exe`, `--dsh-root`, `--state-root`, `--apiary`,
-  `--daemon-dir`, `--port`, `--session-ttl-ms`, `--session-sweep-interval-ms`.
+  `--daemon-dir`, `--port`, `--session-ttl-ms`, `--session-sweep-interval-ms`,
+  `--guard-timeout-ms`, `--max-wait-ms`.
   Defaults: `~/.wax`, `~/.wax/waxd`, apiary `default`, session TTL 2 h, sweep
-  60 s; all configurable. **Planned (M20 A1):** add
-  `--guard-timeout-ms <ms>` (default 120000, corresponds to `guardTimeoutMs`)
-  and `--max-wait-ms <ms>` (default 30000, corresponds to host `maxWaitMs`);
-  current waxd CLI does not yet list these flags.
+  60 s; all configurable. `--guard-timeout-ms <ms>` is a positive integer
+  defaulting to 120000 (`guardTimeoutMs`); `--max-wait-ms <ms>` is a
+  non-negative integer defaulting to 30000 (host `maxWaitMs`, 0 = no waiting).
+  Both are implemented (M20a3) and ControlServer accepts the matching options.
 - **Temporary input surface (H9):** `--input` string -> `{message}`;
   `--input-json`/`--input-file` parse one JSON object as Value; these two are
   mutually exclusive and cannot combine with `--input` or positional dispatch

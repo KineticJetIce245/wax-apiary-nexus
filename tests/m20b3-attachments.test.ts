@@ -53,6 +53,7 @@ test('readAttachments normalizes every slot and coerces present mediaType', () =
 
 test('readAttachments treats a non-array attachments field as no attachments', () => {
   assert.deepEqual(readAttachments({ attachments: 'not-a-list' }), []);
+  assert.deepEqual(readAttachments({ attachments: null }), []);
   assert.deepEqual(readAttachments({ message: 'plain' }), []);
 });
 
@@ -85,6 +86,10 @@ test('message keeps its optional attachment list shape bounds', () => {
   assert.doesNotThrow(() => assertUserValue(node, { message: 'hi' }));
   assert.doesNotThrow(() => assertUserValue(node, { message: 'hi', attachments: [] }));
   assert.doesNotThrow(() => assertUserValue(node, { message: 'hi', attachments: [null] }));
+  assert.throws(
+    () => assertUserValue(node, { message: 'hi', attachments: null }),
+    /attachments must be an array/,
+  );
   assert.throws(
     () =>
       assertUserValue(node, {

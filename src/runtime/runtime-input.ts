@@ -46,7 +46,7 @@ export function assertUserValue(node: UserNode, value: Value): void {
       return;
     case 'message':
       requireStringMessage(node, value);
-      assertAttachmentList(node.id, value['attachments'] ?? [], 0, Number.POSITIVE_INFINITY);
+      assertAttachmentList(node.id, value['attachments'], 0, Number.POSITIVE_INFINITY);
       return;
     case 'image':
       requireAttachment(node, value);
@@ -99,8 +99,13 @@ function requireStringMessage(node: UserNode, value: Value): void {
 }
 
 /**
- * Validates `attachments` as `[{ path: string; mediaType?: string }]`. The
- * runtime never reads the filesystem; path existence belongs to the CLI.
+ * Validates that `attachments` is an array within the count bounds (an absent
+ * field is an empty list) and returns normalized widened hints
+ * `{ path: string | null; mediaType?: string }`. Malformed entries are
+ * accepted and normalized: non-objects become `{ path: null }`, a non-empty
+ * string path stays, every other path becomes `null`, and a present
+ * `mediaType` is stringified. The runtime never reads the filesystem; path
+ * existence belongs to the CLI.
  */
 function assertAttachmentList(
   nodeId: string,
@@ -108,14 +113,15 @@ function assertAttachmentList(
   min: number,
   max: number,
 ): Attachment[] {
-  if (!Array.isArray(raw)) {
+  const list = raw === undefined ? [] : raw;
+  if (!Array.isArray(list)) {
     throw new TypeError(`user node '${nodeId}' attachments must be an array`);
   }
-  if (raw.length < min || raw.length > max) {
+  if (list.length < min || list.length > max) {
     const expected = min === max ? String(min) : `${String(min)}..${String(max)}`;
     throw new TypeError(
-      `user node '${nodeId}' expects ${expected} attachment(s), got ${String(raw.length)}`,
+      `user node '${nodeId}' expects ${expected} attachment(s), got ${String(list.length)}`,
     );
   }
-  return raw.map((entry) => normalizeAttachmentHint(entry));
+  return list.map((entry) => normalizeAttachmentHint(entry));
 }

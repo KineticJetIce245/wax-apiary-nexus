@@ -188,10 +188,23 @@ test('a full type slot opens a new FIFO packet and later inputs fill it', async 
 
   await runtime.admit('gather', { role: 'b', message: 'b2' });
   await runtime.settle();
+  // Packet 2 still needs its second a: no emit, previous lastOutput stays.
   assert.deepEqual(runtime.snapshot().nodes['gather']?.lastOutput, {
-    a: ['a3'],
+    a: ['a1', 'a2'],
+    b: ['b1'],
+  });
+  assert.deepEqual(runtime.snapshot().nodes['gather']?.gather?.groups, [
+    { entries: { a: ['a3'], b: ['b2'] } },
+  ]);
+  assert.equal(runtime.snapshot().rest, false);
+
+  await runtime.admit('gather', { role: 'a', message: 'a4' });
+  await runtime.settle();
+  assert.deepEqual(runtime.snapshot().nodes['gather']?.lastOutput, {
+    a: ['a3', 'a4'],
     b: ['b2'],
   });
+  assert.equal(runtime.snapshot().nodes['gather']?.gather?.groups.length, 0);
   assert.equal(runtime.snapshot().rest, true);
 });
 

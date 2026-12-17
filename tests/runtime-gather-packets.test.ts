@@ -80,23 +80,23 @@ test('assembleQueueMax rejects only inputs that need a new packet', async () => 
       },
     }),
   );
-
   await runtime.admit('gather', { role: 'a', topic: 'k1', message: 'a1' });
   await runtime.admit('gather', { role: 'a', topic: 'k1', message: 'a2' });
   await runtime.admit('gather', { role: 'a', topic: 'k1', message: 'a3' });
+  // a4 fills packet 1's remaining a slot even though the bound is reached.
+  await runtime.admit('gather', { role: 'a', topic: 'k1', message: 'a4' });
   await runtime.settle();
   assert.equal(runtime.snapshot().nodes['gather']?.gather?.groups.length, 2);
-
-  // A fourth a needs a third packet, which is over the bound: typed drop.
-  await runtime.admit('gather', { role: 'a', topic: 'k1', message: 'a4' });
+  assert.equal(failureMessages(log.entries, 'gather').length, 0);
+  // A fifth a needs a third packet, which is over the bound: typed drop.
+  await runtime.admit('gather', { role: 'a', topic: 'k1', message: 'a5' });
   await runtime.settle();
   assert.deepEqual(failureMessages(log.entries, 'gather'), ['gather-input']);
   assert.deepEqual(runtime.snapshot().nodes['gather']?.gather?.groups, [
     { key: 'k1', entries: { a: ['a1', 'a2'], b: [] } },
-    { key: 'k1', entries: { a: ['a3'], b: [] } },
+    { key: 'k1', entries: { a: ['a3', 'a4'], b: [] } },
   ]);
   assert.equal(runtime.snapshot().rest, false);
-
   // b lands in the oldest packet with room; packet count does not increase.
   await runtime.admit('gather', { role: 'b', topic: 'k1', message: 'b1' });
   await runtime.settle();
@@ -106,9 +106,7 @@ test('assembleQueueMax rejects only inputs that need a new packet', async () => 
   });
   assert.equal(runtime.snapshot().nodes['gather']?.gather?.groups.length, 1);
   assert.equal(failureMessages(log.entries, 'gather').length, 1);
-
-  // The remaining packet has room for a4, so the bound accepts it too.
-  await runtime.admit('gather', { role: 'a', topic: 'k1', message: 'a4' });
+  // The remaining packet completes with its existing a entries.
   await runtime.admit('gather', { role: 'b', topic: 'k1', message: 'b2' });
   await runtime.settle();
   assert.deepEqual(runtime.snapshot().nodes['gather']?.lastOutput, {
@@ -145,7 +143,11 @@ test('default creates packets, emits empty and partial arrays, and does not hold
   const unmatched = { tag: 'loose', nested: { keep: true } };
   await runtime.admit('gather', unmatched);
   await runtime.settle();
-  assert.equal(runtime.snapshot().nodes['gather']?.lastOutput, undefined);
+  assert.deepEqual(runtime.snapshot().nodes['gather']?.lastOutput, {
+    a: ['a-only'],
+    b: ['b-only'],
+    default: [],
+  });
   let gather = runtime.snapshot().nodes['gather']?.gather;
   assert.deepEqual(gather?.groups, [
     { entries: { a: [], b: [], default: [unmatched] } },

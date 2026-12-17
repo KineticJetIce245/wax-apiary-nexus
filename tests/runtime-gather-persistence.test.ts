@@ -72,6 +72,41 @@ function fieldOf(definition: CompositionDefinition, node: Record<string, unknown
   };
 }
 
+function hasOwnKeyDeep(value: unknown, key: string): boolean {
+  if (Array.isArray(value)) {
+    return value.some((item) => hasOwnKeyDeep(item, key));
+  }
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  return Object.entries(value).some(
+    ([name, child]) => name === key || hasOwnKeyDeep(child, key),
+  );
+}
+
+function legacyTombstoneField(definition: CompositionDefinition): Record<string, unknown> {
+  const legacyTombstones = [
+    { key: 'closed', closedAt: new Date(NOW).toISOString() },
+    { arbitrary: ['shape', 1, null] },
+    'not-an-object',
+  ];
+  return {
+    schemaVersion: 2,
+    compositionId: definition.id,
+    graphRevision: definition.graphRevision,
+    rest: false,
+    nodes: {
+      gather: {
+        gather: {
+          strategy: 'assemble',
+          groups: [{ key: 'open', entries: { a: ['a-open'], b: [] } }],
+          tombstones: legacyTombstones,
+        },
+      },
+    },
+  };
+}
+
 function expectRestoreError(
   definition: CompositionDefinition,
   field: PersistedField,
@@ -211,29 +246,10 @@ test('restore resumes accumulated batch queues and a later signal flushes them',
 test('legacy v2 field.json tombstones load shape-tolerantly, are ignored and not re-exported', async () => {
   const definition = assembleDefinition('gather-legacy-tombstones');
   const store = HoneyStore.forComposition(tempRoot(), 'apiary', 'gather-legacy-tombstones');
-  const legacyTombstones = [
-    { key: 'closed', closedAt: new Date(NOW).toISOString() },
-    { arbitrary: ['shape', 1, null] },
-    'not-an-object',
-  ];
-  writeField(store, {
-    schemaVersion: 2,
-    compositionId: definition.id,
-    graphRevision: definition.graphRevision,
-    rest: false,
-    nodes: {
-      gather: {
-        gather: {
-          strategy: 'assemble',
-          groups: [{ key: 'open', entries: { a: ['a-open'], b: [] } }],
-          tombstones: legacyTombstones,
-        },
-      },
-    },
-  });
+  writeField(store, legacyTombstoneField(definition));
   const loaded = store.load();
   assert.ok(loaded !== undefined);
-  assert.equal(Object.hasOwn(loaded.nodes['gather']?.gather ?? {}, 'tombstones'), false);
+  assert.equal(hasOwnKeyDeep(loaded, 'tombstones'), false);
 
   const log = createMemoryLog();
   const restored = PheromoneRuntime.restore(definition, loaded, {
@@ -241,6 +257,9 @@ test('legacy v2 field.json tombstones load shape-tolerantly, are ignored and not
     now: () => NOW,
     onLog: log.sink,
   });
+  const exportedOpen = restored.runtime.exportField();
+  assert.equal(exportedOpen.nodes['gather']?.gather?.groups.length, 1);
+  assert.equal(hasOwnKeyDeep(exportedOpen, 'tombstones'), false);
   await restored.runtime.admit('gather', { role: 'b', topic: 'open', message: 'b-open' });
   await restored.runtime.settle();
   assert.deepEqual(restored.runtime.snapshot().nodes['gather']?.lastOutput, {
@@ -256,7 +275,9 @@ test('legacy v2 field.json tombstones load shape-tolerantly, are ignored and not
     b: ['b-closed'],
   });
   assert.deepEqual(failureMessages(log.entries, 'gather'), []);
-  assert.equal(JSON.stringify(restored.runtime.exportField()).includes('tombstones'), false);
+  const exported = restored.runtime.exportField();
+  assert.equal(exported.nodes['gather']?.gather, undefined);
+  assert.equal(hasOwnKeyDeep(exported, 'tombstones'), false);
 });
 
 test('the retired tombstones field contents are ignored whatever their JSON shape', () => {

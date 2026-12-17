@@ -237,7 +237,7 @@ test('invalid default type shapes are rejected', () => {
   }
 });
 
-test('ordinary gather types require match and assemble count, and batch rejects count', () => {
+test('ordinary gather types require match and assemble count; batch requires match', () => {
   const missingMatch = issuesOf({ types: { t: { count: 1 } } });
   const missingAssembleCount = issuesOf({
     types: { t: { match: { path: 'side', exists: true }, reads: [] } },

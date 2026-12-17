@@ -476,7 +476,7 @@ test('a keyed group rejects an entry beyond count before the group closes', asyn
   ]);
 });
 
-test('typeQueueMax bounds one type across every open keyed group', async () => {
+test('assembleQueueMax temporarily bounds one type across every open keyed group', async () => {
   const { runtime, log } = setup(
     gatherDefinition('gather-cross-group-max', {
       groupBy: 'topic',

@@ -1136,10 +1136,18 @@ Until replaced:
 2. An internal move or spread emission to a full target receptor drops that
    copy/item and logs it; no retry, no blocking, other spread copies still
    emit. R9 is approved only as a temporary rule.
-3. Assemble/batch typed input errors (no/ambiguous match, missing read, full
-   type queue, closed key/tombstone) fail that input and drop it; group/batch
-   state otherwise remains. Final R1 queued packets and R8 fallback will
-   change several of these cases.
+3. Assemble/batch typed input errors fail that input and drop it; group/batch
+   state otherwise remains. Ordinary types are matched in declaration order
+   (first hit wins); unmatched input is captured whole by a configured
+   `default` type (M20b1) and only errors when no `default` exists. A missing
+   read path is filled from the ordinary type's `fallback` when defined (R8,
+   implemented M20b1) and only errors/drops without a matching fallback entry.
+   Remaining drop cases are full queues or full keyed slots (batch
+   `typeQueueMax`; assemble temporarily uses the old single-group model with
+   `assembleQueueMax` as a per-type entry check) and closed keyed
+   groups/tombstones. Final R1 queued-packet behavior and
+   persistence/tombstone removal remain Planned M20 B2 and will change several
+   of these cases.
 4. Code-block runtime throw/timeout/wrong result type or missing/empty group
    key is a typed rule error and input is dropped.
 5. No freeze, backpressure wait, retry or replay for these internal errors.

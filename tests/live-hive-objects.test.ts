@@ -192,7 +192,7 @@ test('LiveHive validation enforces at/every, targets, ids and instants', () => {
     ...base,
     bees: {
       ...base.bees,
-      gate: { kind: 'condition', config: { when: { path: 'boolean', equals: true } }, outgoing: [] },
+      gate: { kind: 'spread', config: { strategy: 'clone', targets: ['done'] }, outgoing: [] },
     },
     beelines: base.beelines,
   };

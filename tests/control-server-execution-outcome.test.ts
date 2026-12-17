@@ -27,6 +27,14 @@ async function waitForApprovalTimeout(env: TestEnv, executionId: string): Promis
   assert.equal(execution.error, undefined);
 }
 
+async function waitForCancelledExecution(env: TestEnv, executionId: string): Promise<void> {
+  const deadline = Date.now() + 2_000;
+  while (env.workspace.getExecution(executionId)?.state !== 'cancelled') {
+    assert.ok(Date.now() < deadline, 'the explicit cancel never reached a terminal state');
+    await delay(5);
+  }
+}
+
 /**
  * A native terminal state is an execution detail of the field, not a
  * control-plane run: delivery answers 202 and the field settles with no cached
@@ -156,6 +164,7 @@ test('an explicit workspace cancel settles the field without a run error', async
   assert.equal(wake.status, 202, wake.text);
   const executionId = await requested;
   await env.workspace.cancel(executionId);
+  await waitForCancelledExecution(env, executionId);
   const inspection = await getJson(running.info.url, running.token, `/lives/${liveId}/inspect`);
   assert.equal(inspection.status, 200, inspection.text);
   assertNoSecrets(inspection.text, running.token);

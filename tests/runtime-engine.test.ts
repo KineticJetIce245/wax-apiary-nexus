@@ -409,7 +409,11 @@ test('serializeValue and renderPrompt cover the documented template rule', () =>
   assert.equal(serializeValue({ choice: 'a' }), '{"choice":"a"}');
   assert.equal(serializeValue({ boolean: true }), '{"boolean":true}');
   assert.equal(serializeValue({ message: 'hi', attachments: [] }), 'hi');
-  assert.equal(serializeValue({ attachments: [] }), '');
+  assert.equal(serializeValue({ attachments: [] }), '{"attachments":[]}');
+  assert.equal(
+    serializeValue({ attachments: [{ path: '/tmp/a.png', mediaType: 'image/png' }] }),
+    '{"attachments":[{"path":"/tmp/a.png","mediaType":"image/png"}]}',
+  );
 
   assert.equal(renderPrompt('Review:\n{{message}}', { message: 'code' }), 'Review:\ncode');
   assert.equal(renderPrompt('no placeholder', { message: 'x' }), 'no placeholder');

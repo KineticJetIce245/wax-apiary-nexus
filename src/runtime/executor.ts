@@ -1,4 +1,3 @@
-import { BeeIoError } from './errors.js';
 import type { ForagerNode, JsonValue, Value } from './types.js';
 import { getPath } from './value-paths.js';
 
@@ -95,28 +94,21 @@ export function serializeValue(value: Value): string {
   if (typeof message === 'string') {
     return message;
   }
-  // An attachment-only value renders as empty text: the file convention is
-  // carried by the attachments themselves, not by the prompt.
-  if (Object.keys(value).every((key) => key === 'attachments')) {
-    return '';
-  }
   return JSON.stringify(value);
 }
 
 /**
  * Renders a forager prompt. `{{dot.path}}` placeholders resolve against the
- * activation input; the parser guarantees each is declared in `reads` or
- * `fallback`. Strings render verbatim, other JSON renders as JSON.
+ * full activation input. Present strings render verbatim, null/numbers/
+ * booleans use their text form, and objects/arrays render as JSON. An absent
+ * path renders as empty text; declared reads are checked separately.
  */
 export function renderPrompt(template: string, value: Value): string {
   return template.replace(/\{\{([^}]*)\}\}/g, (_match, rawName: string) => {
     const path = rawName.trim();
     const found = getPath(value, path);
     if (!found.found) {
-      throw new BeeIoError(
-        'missing-read',
-        `prompt placeholder '{{${path}}}' is missing from the value`,
-      );
+      return '';
     }
     return formatTemplateValue(found.value as JsonValue);
   });

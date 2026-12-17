@@ -376,7 +376,7 @@ async function capturePrompt(imageEnabled: boolean): Promise<unknown[]> {
     await adapter.start();
     const nativeId = await adapter.createConversation({ id: 'capture', directory: projectDir });
     await adapter.submit(nativeId, 'capture-execution', 'look', [
-      { kind: 'image', path: imagePath, mimeType: 'image/png', name: 'input.png' },
+      { path: imagePath, mediaType: 'image/png' },
     ]);
     const deadline = Date.now() + 2_000;
     while (Date.now() < deadline && !existsSync(capture)) {
@@ -406,9 +406,16 @@ test('sends ACP image content when the agent advertises image prompts', async ()
   });
 });
 
-test('keeps the text fallback when the agent does not advertise image prompts', async () => {
+test('delivers a reference manifest when the agent does not advertise image prompts', async () => {
   const prompt = await capturePrompt(false);
-  assert.deepEqual(prompt, [{ type: 'text', text: 'look' }]);
+  assert.equal(prompt.length, 2);
+  assert.deepEqual(prompt[0], { type: 'text', text: 'look' });
+  const second = prompt[1] as Record<string, unknown> | undefined;
+  assert.equal(second?.['type'], 'text');
+  const manifest = second?.['text'] as string;
+  assert.match(manifest, /^Attachment references:\n/);
+  assert.match(manifest, /"path":".*input\.png"/);
+  assert.match(manifest, /"mediaType":"image\/png"/);
 });
 
 
@@ -429,4 +436,3 @@ test('resumes a session with the project cwd and advertises resume capability', 
     await adapter.stop();
   }
 });
-

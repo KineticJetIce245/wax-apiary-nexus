@@ -15,7 +15,7 @@ export interface BeeIo {
 const IO_DEFAULTS: Readonly<
   Record<NodeKind, { readonly reads: readonly string[]; readonly writes: readonly string[] }>
 > = {
-  forager: { reads: ['message'], writes: ['message'] },
+  forager: { reads: [], writes: ['message'] },
   worker: { reads: [], writes: ['message'] },
   condition: { reads: [], writes: [] },
   counter: { reads: [], writes: [] },
@@ -93,11 +93,6 @@ function parseOptionalFilter(
   issues: string[],
 ): FilterConfig | undefined | null {
   return value === undefined ? undefined : parseFilter(value, path, issues);
-}
-
-/** Prompt placeholders may be declared by a read path or by a fallback key. */
-export function placeholderSources(io: BeeIo): readonly string[] {
-  return [...io.reads, ...Object.keys(io.fallback ?? {})];
 }
 
 function parsePathList(

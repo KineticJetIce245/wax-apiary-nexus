@@ -36,7 +36,7 @@ import {
   type PheromoneFieldSnapshot,
   type Value,
 } from '../src/runtime/index.js';
-import type { AttachmentDraft } from '../src/shared/content.js';
+import type { AttachmentHint } from '../src/shared/content.js';
 import {
   BindingValidationError,
 } from '../src/session/instantiate-foragers.js';

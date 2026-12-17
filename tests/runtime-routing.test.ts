@@ -7,7 +7,7 @@ import test from 'node:test';
 import type { HarnessEvent } from '../src/adapters/harness.js';
 import { validateBindings, type GraphBindings } from '../src/graph/binding.js';
 import type { Project } from '../src/project/kernel.js';
-import type { AttachmentDraft } from '../src/shared/content.js';
+import type { AttachmentHint } from '../src/shared/content.js';
 import {
   parseComposition,
   PheromoneRuntime,
@@ -71,7 +71,7 @@ class EchoAdapter extends FakeAdapter {
     nativeId: string,
     executionId: string,
     promptText: string,
-    attachments: readonly AttachmentDraft[] = [],
+    attachments: readonly AttachmentHint[] = [],
   ): Promise<void> {
     this.prompts.push(promptText);
     this.submittedAttachments.push([...attachments]);

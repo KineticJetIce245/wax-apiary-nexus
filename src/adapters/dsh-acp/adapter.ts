@@ -1,7 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AttachmentDraft } from '../../shared/content.js';
+import type { AttachmentHint } from '../../shared/content.js';
 import type { Project } from '../../project/kernel.js';
 import { assertProjectDirectory } from '../../project/project-directory.js';
 import { buildDshPrompt } from './content.js';
@@ -294,7 +294,7 @@ export class DshAcpAdapter implements HarnessAdapter {
     nativeId: string,
     executionId: string,
     text: string,
-    attachments?: readonly AttachmentDraft[],
+    attachments?: readonly AttachmentHint[],
   ): Promise<void> {
     this.requireClient();
     if (this.closing.has(nativeId)) {

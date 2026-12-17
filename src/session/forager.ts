@@ -1,9 +1,7 @@
-import { extname } from 'node:path';
-
 import type { ApprovalDecisionKind, ApprovalRequest } from '../adapters/harness.js';
-import type { AttachmentDraft } from '../shared/content.js';
+import type { AttachmentHint } from '../shared/content.js';
 import {
-  isAttachment,
+  readAttachments,
   renderPrompt,
   type ExecutionContext,
   type ForagerNode,
@@ -142,6 +140,9 @@ export class WorkspaceForagerExecutor implements NodeExecutor {
 
   async execute(node: ForagerNode, input: Value, context?: ExecutionContext): Promise<Value> {
     const { prompt, attachments } = renderForagerInput(node, input);
+    if (prompt.trim() === '') {
+      throw new ForagerExecutionError(node.id, 'failed', 'rendered prompt is empty');
+    }
     this.activeContext = context;
     this.activeExecutions += 1;
     try {
@@ -177,7 +178,7 @@ export class WorkspaceForagerExecutor implements NodeExecutor {
   private async submitPrompt(
     node: ForagerNode,
     prompt: string,
-    attachments: readonly AttachmentDraft[],
+    attachments: readonly AttachmentHint[],
   ): Promise<Execution> {
     this.pendingSubmissions += 1;
     try {
@@ -324,32 +325,12 @@ function defaultDecision(request: ApprovalRequest): ApprovalDecisionKind {
   return offered.has('reject_once') ? 'reject_once' : 'cancelled';
 }
 
-/** Stable non-empty prompt for an attachment-only input. */
-const ATTACHMENT_ONLY_PROMPT = 'See attached input.';
-
-/** Small extension map; never sniff or read the file. */
-const MEDIA_TYPES: Readonly<Record<string, string>> = {
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.gif': 'image/gif',
-  '.webp': 'image/webp',
-  '.pdf': 'application/pdf',
-  '.txt': 'text/plain',
-  '.json': 'application/json',
-  '.md': 'text/markdown',
-};
-
-/** Renders the dot-path template and adapter drafts; empty text gets a sentence. */
+/** Renders the dot-path template and normalized attachment hints. */
 function renderForagerInput(
   node: ForagerNode,
   input: Value,
-): { readonly prompt: string; readonly attachments: readonly AttachmentDraft[] } {
-  const attachments = attachmentsOf(input);
-  const rendered = renderPrompt(node.config.prompt, input);
-  const prompt =
-    rendered.trim() === '' && attachments.length > 0 ? ATTACHMENT_ONLY_PROMPT : rendered;
-  return { prompt, attachments };
+): { readonly prompt: string; readonly attachments: readonly AttachmentHint[] } {
+  return { prompt: renderPrompt(node.config.prompt, input), attachments: readAttachments(input) };
 }
 
 /** Maps a completed execution to the universal `message`/`attachments` Value. */
@@ -365,32 +346,6 @@ function completedValue(execution: Execution): Value {
           })),
         }),
   };
-}
-
-/**
- * Runtime attachments are local path references. Every valid `{ path,
- * mediaType? }` entry becomes an AttachmentDraft; image/file is inferred from
- * the media-type prefix (or the file extension), never from a `kind` tag.
- */
-function attachmentsOf(value: Value): AttachmentDraft[] {
-  const raw = value['attachments'];
-  if (!Array.isArray(raw)) {
-    return [];
-  }
-  const drafts: AttachmentDraft[] = [];
-  for (const entry of raw) {
-    if (!isAttachment(entry)) {
-      continue;
-    }
-    const mimeType =
-      entry.mediaType ?? MEDIA_TYPES[extname(entry.path).toLowerCase()] ?? 'application/octet-stream';
-    drafts.push({
-      kind: mimeType.startsWith('image/') ? 'image' : 'file',
-      path: entry.path,
-      mimeType,
-    });
-  }
-  return drafts;
 }
 
 function messageOf(error: unknown): string {

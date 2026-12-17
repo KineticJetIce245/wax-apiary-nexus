@@ -105,7 +105,7 @@ test('rejects an answer whose Value fields do not match the user modality', asyn
   await openAsk(image.runtime);
   assert.throws(
     () => image.runtime.answerHover('ask', { message: 'no', attachments: [] }),
-    /expects 1 attachment/,
+    /expects at least 1 attachment/,
   );
 
   const file = runtimeFor({ modality: 'file' });
@@ -116,46 +116,38 @@ test('rejects an answer whose Value fields do not match the user modality', asyn
   );
 });
 
-test('rejects empty and multi-entry attachment answers', async () => {
+test('image and file require a non-empty list and accept multiple entries', async () => {
   for (const modality of ['image', 'file'] as const) {
-    const { runtime } = runtimeFor({ modality });
+    const { runtime, calls } = runtimeFor({ modality });
     await openAsk(runtime);
 
     assert.throws(
       () => runtime.answerHover('ask', { attachments: [] }),
-      /expects 1 attachment/,
+      /expects at least 1 attachment/,
     );
-    assert.throws(
-      () =>
-        runtime.answerHover('ask', { attachments: [
-            { path: '/one' },
-            { path: '/two' },
-          ] }),
-      /expects 1 attachment/,
-    );
+    const answer: Value = {
+      attachments: [{ path: '/one' }, { path: '/two' }, null],
+    };
+    runtime.answerHover('ask', answer);
+    await runtime.settle();
+    assert.deepEqual(calls, [answer]);
   }
 });
 
-test('an image attachment is inferred from mediaType or extension', async () => {
-  const image = runtimeFor({ modality: 'image' });
-  await openAsk(image.runtime);
-  assert.throws(
-    () =>
-      image.runtime.answerHover('ask', { attachments: [{ path: '/report.pdf' }] }),
-    /expects one image attachment/,
-  );
-  const answer: Value = { attachments: [{ path: '/photo.png' }] };
-  image.runtime.answerHover('ask', answer);
-  await image.runtime.settle();
-  assert.deepEqual(image.calls, [answer]);
-
-  // The file modality accepts any local path; the kind is not a tag.
-  const file = runtimeFor({ modality: 'file' });
-  await openAsk(file.runtime);
-  const fileAnswer: Value = { attachments: [{ path: '/photo.png' }] };
-  file.runtime.answerHover('ask', fileAnswer);
-  await file.runtime.settle();
-  assert.deepEqual(file.calls, [fileAnswer]);
+test('image and file modalities do not classify attachments', async () => {
+  for (const modality of ['image', 'file'] as const) {
+    const { runtime, calls } = runtimeFor({ modality });
+    await openAsk(runtime);
+    const answer: Value = {
+      attachments: [
+        { path: '/report.pdf' },
+        { path: '/photo.png', mediaType: 'image/png' },
+      ],
+    };
+    runtime.answerHover('ask', answer);
+    await runtime.settle();
+    assert.deepEqual(calls, [answer]);
+  }
 });
 
 test('a message answer needs a string message; attachments are optional', async () => {
@@ -166,6 +158,14 @@ test('a message answer needs a string message; attachments are optional', async 
     () => runtime.answerHover('ask', { attachments: [] }),
     /expects a string field 'message'/,
   );
+  assert.throws(
+    () =>
+      runtime.answerHover('ask', {
+        message: 'hello',
+        attachments: 'not-a-list' as unknown as Value['attachments'],
+      }),
+    /attachments must be an array/,
+  );
   runtime.answerHover('ask', {
     message: 'hello',
     attachments: [{ path: '/report.pdf' }],
@@ -174,20 +174,19 @@ test('a message answer needs a string message; attachments are optional', async 
   assert.equal(runtime.snapshot().rest, true);
 });
 
-test('rejects an attachment without a usable path or mediaType', async () => {
-  const { runtime } = runtimeFor({ modality: 'image' });
+test('malformed attachment slots are accepted for normalization', async () => {
+  const { runtime, calls } = runtimeFor({ modality: 'image' });
   await openAsk(runtime);
 
-  assert.throws(
-    () =>
-      runtime.answerHover('ask', { attachments: [{ path: '   ' }] }),
-    /attachment must be/,
-  );
-  assert.throws(
-    () =>
-      runtime.answerHover('ask', { attachments: [
-          { path: '/photo.png', mediaType: 5 as unknown as string },
-        ] }),
-    /attachment must be/,
-  );
+  const answer: Value = {
+    attachments: [
+      { path: '   ' },
+      { path: '/photo.png', mediaType: 5 },
+      'not-an-object',
+      null,
+    ],
+  };
+  runtime.answerHover('ask', answer);
+  await runtime.settle();
+  assert.deepEqual(calls, [answer]);
 });

@@ -71,7 +71,7 @@ test('the codec fills the built-in I/O defaults when live.json omits them', () =
   const forager = composition.nodes.get('draft');
   const worker = composition.nodes.get('work');
   assert.ok(forager !== undefined && worker !== undefined);
-  assert.deepEqual(forager.reads, ['message']);
+  assert.deepEqual(forager.reads, []);
   assert.deepEqual(forager.writes, ['message']);
   assert.deepEqual(worker.reads, []);
   assert.deepEqual(worker.writes, ['message']);
@@ -102,7 +102,7 @@ test('fromCompositionDefinition imports non-default Bee I/O', () => {
   assert.deepEqual(imported.bees['draft']?.writes, ['message']);
   assert.deepEqual(imported.bees['draft']?.fallback, { 'meta.topic': 'static-topic' });
   assert.deepEqual(imported.bees['draft']?.filter, { allow: [], deny: ['meta.debug'] });
-  assert.deepEqual(imported.bees['review']?.reads, ['message']);
+  assert.deepEqual(imported.bees['review']?.reads, []);
   assert.deepEqual(imported.bees['review']?.writes, ['message']);
 });
 

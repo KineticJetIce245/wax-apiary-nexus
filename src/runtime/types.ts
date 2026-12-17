@@ -6,14 +6,14 @@
  * `enqueuedAt`. There is no message identity, no lineage and no branch/join.
  */
 
+import type { AttachmentHint } from '../shared/content.js';
+
 export type NodeId = string;
 
-/** A local file reference carried by the universal `attachments` convention. */
-export interface Attachment {
-  path: string;
-  /** Optional and not an enum; image/audio are inferred from the prefix. */
-  mediaType?: string;
-}
+/** A normalized local-file hint carried by the `attachments` convention. */
+export type Attachment = AttachmentHint;
+
+export type { AttachmentHint } from '../shared/content.js';
 
 export type JsonValue =
   | null
@@ -48,7 +48,8 @@ export interface ForagerConfig {
   connection: string;
   /**
    * Template rendered per activation. Placeholders are `{{dot.path}}`; the
-   * parser rejects a placeholder that is not declared in `reads` or `fallback`.
+   * parser checks placeholder syntax only. Present values render as strings,
+   * numbers, booleans, null or JSON; an absent path renders as empty text.
    */
   prompt: string;
 }
@@ -87,7 +88,7 @@ export interface FilterConfig {
 /**
  * Bee I/O shared by every kind. Built-in kinds seed `reads`/`writes`; an
  * instance may override either list. `fallback` supplies static values for
- * missing paths and may also declare prompt placeholder sources.
+ * missing paths, including values referenced only by prompt placeholders.
  */
 export interface NodeBase {
   id: NodeId;

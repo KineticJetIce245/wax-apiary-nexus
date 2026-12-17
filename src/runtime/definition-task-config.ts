@@ -18,7 +18,6 @@ export function parseForagerConfig(
   config: Record<string, unknown>,
   path: string,
   issues: string[],
-  declaredPlaceholders: readonly string[],
 ): ForagerConfig | null {
   pushUnknownFields(config, ['connection', 'prompt'], path, issues);
 
@@ -34,7 +33,6 @@ export function parseForagerConfig(
     pushUnknownPlaceholders(
       config['prompt'],
       `${path}.prompt`,
-      declaredPlaceholders,
       issues,
     );
   }

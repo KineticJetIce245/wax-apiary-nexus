@@ -7,7 +7,7 @@ import type {
   HarnessCapabilities,
   HarnessEvent,
 } from '../../src/adapters/harness.js';
-import type { AttachmentDraft } from '../../src/shared/content.js';
+import type { AttachmentHint } from '../../src/shared/content.js';
 import type { Project } from '../../src/project/kernel.js';
 
 export type FakeTerminal = 'completed' | 'failed' | 'cancelled' | 'unknown';
@@ -45,7 +45,7 @@ export class FakeAdapter implements HarnessAdapter {
 
   readonly prompts: string[] = [];
   readonly displayNames: (string | undefined)[] = [];
-  readonly submittedAttachments: (readonly AttachmentDraft[])[] = [];
+  readonly submittedAttachments: (readonly AttachmentHint[])[] = [];
   readonly approvals: ApprovalDecision[] = [];
   startCalls = 0;
   stopCalls = 0;
@@ -80,7 +80,7 @@ export class FakeAdapter implements HarnessAdapter {
     _nativeId: string,
     executionId: string,
     text: string,
-    attachments: readonly AttachmentDraft[] = [],
+    attachments: readonly AttachmentHint[] = [],
   ): Promise<void> {
     this.prompts.push(text);
     this.submittedAttachments.push([...attachments]);

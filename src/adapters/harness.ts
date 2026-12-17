@@ -3,7 +3,7 @@
  * ACP/DSH-specific types stay inside adapters; the kernel only sees these.
  */
 
-import type { AttachmentDraft } from '../shared/content.js';
+import type { AttachmentDraft, AttachmentHint } from '../shared/content.js';
 import type { Project } from '../project/kernel.js';
 
 export type ExecutionState = 'running' | 'completed' | 'failed' | 'cancelled' | 'unknown';
@@ -131,14 +131,16 @@ export interface HarnessAdapter {
    * after admission even when the prompt waits behind an active turn and emits
    * `execution/started` only when it actually sends; every other adapter sends
    * immediately. Optional attachments are local files already associated with a
-   * completed execution (or staged by the user); an adapter may ignore types it
-   * cannot carry natively.
+   * completed execution (or staged by the user), normalized as input hints.
+   * The adapter decides native delivery and must pass non-native entries to
+   * the model by an adapter-owned reference/manifest block rather than silently
+   * dropping them.
    */
   submit(
     nativeId: string,
     executionId: string,
     text: string,
-    attachments?: readonly AttachmentDraft[],
+    attachments?: readonly AttachmentHint[],
   ): Promise<void>;
 
   cancel(nativeId: string): Promise<void>;

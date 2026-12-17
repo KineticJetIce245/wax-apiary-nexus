@@ -277,7 +277,7 @@
       "publicMethods": 16,
       "constructorDependencies": 2
     },
-    "src/runtime/definition-nodes.ts::arrow <anonymous@278>": {
+    "src/runtime/definition-nodes.ts::arrow <anonymous@270>": {
       "lines": 55,
       "cyclomatic": 13,
       "nesting": 2,

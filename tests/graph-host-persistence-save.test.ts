@@ -22,7 +22,7 @@ import {
   type PersistedField,
   type Value,
 } from '../src/runtime/index.js';
-import type { AttachmentDraft } from '../src/shared/content.js';
+import type { AttachmentHint } from '../src/shared/content.js';
 import { SessionRegistry } from '../src/session/session-registry.js';
 import { Workspace } from '../src/session/workspace.js';
 import { HoneyStore, honeyPaths } from '../src/storage/honey.js';

@@ -38,14 +38,13 @@ export function pushUnknownFields(
 }
 
 /**
- * Every `{{dot.path}}` placeholder must be a valid read path and must be
- * declared in `reads` or in a `fallback` key; otherwise a prompt could read a
- * path the Bee never declared (ARCHITECTURE.md §4.12).
+ * Every `{{dot.path}}` placeholder must have valid syntax and be terminated.
+ * Declared reads and prompt placeholders are decoupled (R13): a placeholder
+ * need not appear in `reads` or `fallback`.
  */
 export function pushUnknownPlaceholders(
   prompt: string,
   path: string,
-  declared: readonly string[],
   issues: string[],
 ): void {
   for (const match of prompt.matchAll(/\{\{([^}]*)\}\}/g)) {
@@ -57,11 +56,6 @@ export function pushUnknownPlaceholders(
     if (!isValidPath(name, 'read')) {
       issues.push(`${path}: template placeholder '{{${name}}}' is not a dot path`);
       continue;
-    }
-    if (!declared.includes(name)) {
-      issues.push(
-        `${path}: template placeholder '{{${name}}}' must be declared in reads or fallback`,
-      );
     }
   }
 

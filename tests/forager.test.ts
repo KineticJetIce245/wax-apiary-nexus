@@ -92,7 +92,7 @@ test('renders declared dot-path placeholders and forwards no nested attachments'
   assert.deepEqual(bridge.adapter.submittedAttachments, [[]]);
 });
 
-test('forwards an image attachment with an inferred mime type', async (t) => {
+test('forwards normalized attachment hints without classifying media', async (t) => {
   const bridge = await setup({ output: 'SAW' });
   t.after(async () => {
     bridge.executor.dispose();
@@ -106,11 +106,11 @@ test('forwards an image attachment with an inferred mime type', async (t) => {
 
   assert.deepEqual(bridge.adapter.prompts, ['do ']);
   assert.deepEqual(bridge.adapter.submittedAttachments, [
-    [{ kind: 'image', path: 'C:/tmp/photo.PNG', mimeType: 'image/png' }],
+    [{ path: 'C:/tmp/photo.PNG' }],
   ]);
 });
 
-test('forwards file attachments from a message and skips unusable entries', async (t) => {
+test('normalizes every attachment slot instead of dropping malformed entries', async (t) => {
   const bridge = await setup({ output: 'SAW' });
   t.after(async () => {
     bridge.executor.dispose();
@@ -118,19 +118,25 @@ test('forwards file attachments from a message and skips unusable entries', asyn
   });
 
   await bridge.executor.execute(foragerNode(), { message: 'please review', attachments: [
-      { path: '/tmp/notes.md' },
-      { path: '/tmp/diagram.jpeg' },
+      { path: '/tmp/notes.md', mediaType: 'text/markdown' },
+      { path: '/tmp/diagram.jpeg', mediaType: 7 },
       { path: '/tmp/recording.mp3' },
       { kind: 'file' },
       { path: '   ' },
+      'not-an-object',
+      null,
     ] });
 
   assert.deepEqual(bridge.adapter.prompts, ['do please review']);
   assert.deepEqual(bridge.adapter.submittedAttachments, [
     [
-      { kind: 'file', path: '/tmp/notes.md', mimeType: 'text/markdown' },
-      { kind: 'image', path: '/tmp/diagram.jpeg', mimeType: 'image/jpeg' },
-      { kind: 'file', path: '/tmp/recording.mp3', mimeType: 'application/octet-stream' },
+      { path: '/tmp/notes.md', mediaType: 'text/markdown' },
+      { path: '/tmp/diagram.jpeg', mediaType: '7' },
+      { path: '/tmp/recording.mp3' },
+      { path: null },
+      { path: null },
+      { path: null },
+      { path: null },
     ],
   ]);
 });
@@ -148,61 +154,33 @@ test('submits no attachments when the input carries none', async (t) => {
   assert.deepEqual(bridge.adapter.submittedAttachments, [[]]);
 });
 
-test('uses a stable prompt when only attachments remain', async (t) => {
+test('empty or whitespace rendered prompts do not submit and keep no output', async (t) => {
   const bridge = await setup({ output: 'OK' });
   t.after(async () => {
     bridge.executor.dispose();
     await bridge.workspace.stop();
   });
 
-  await bridge.executor.execute(foragerNode('{{message}}'), {
-    message: '',
-    attachments: [{ path: '/tmp/photo.webp' }],
-  });
-  await bridge.executor.execute(foragerNode('{{message}}'), {
-    message: '   ',
-    attachments: [{ path: '/tmp/report.pdf' }],
-  });
-
-  assert.deepEqual(bridge.adapter.prompts, ['See attached input.', 'See attached input.']);
-  assert.deepEqual(
-    bridge.adapter.submittedAttachments.map((drafts) => drafts.map((draft) => draft.mimeType)),
-    [['image/webp'], ['application/pdf']],
-  );
-});
-
-test('infers mimeType from a small extension map with an octet-stream fallback', async (t) => {
-  const bridge = await setup({ output: 'OK' });
-  t.after(async () => {
-    bridge.executor.dispose();
-    await bridge.workspace.stop();
-  });
-
-  const cases: readonly (readonly [string, string])[] = [
-    ['.png', 'image/png'],
-    ['.jpg', 'image/jpeg'],
-    ['.jpeg', 'image/jpeg'],
-    ['.gif', 'image/gif'],
-    ['.webp', 'image/webp'],
-    ['.pdf', 'application/pdf'],
-    ['.txt', 'text/plain'],
-    ['.json', 'application/json'],
-    ['.md', 'text/markdown'],
-    ['.bin', 'application/octet-stream'],
-    ['', 'application/octet-stream'],
-  ];
-
-  for (const [extension] of cases) {
-    await bridge.executor.execute(foragerNode(), {
-      message: '',
-      attachments: [{ path: `/tmp/input${extension}` }],
-    });
+  for (const node of [foragerNode('{{message}}'), foragerNode('  {{missing}}\n')]) {
+    await assert.rejects(
+      bridge.executor.execute(node, {
+        message: '',
+        attachments: [{ path: '/tmp/photo.webp' }],
+      }),
+      (error: unknown) => {
+        assert.ok(error instanceof ForagerExecutionError);
+        assert.equal(error.nodeId, 'start');
+        assert.equal(error.state, 'failed');
+        assert.match(error.message, /rendered prompt is empty/);
+        assert.doesNotMatch(error.message, /\{\{|photo\.webp/);
+        return true;
+      },
+    );
   }
 
-  assert.deepEqual(
-    bridge.adapter.submittedAttachments.map((drafts) => drafts[0]?.mimeType),
-    cases.map(([, mimeType]) => mimeType),
-  );
+  assert.deepEqual(bridge.adapter.prompts, []);
+  assert.deepEqual(bridge.adapter.submittedAttachments, []);
+  assert.equal(bridge.executor.lastOutput, undefined);
 });
 
 for (const state of ['failed', 'cancelled', 'unknown'] as const satisfies readonly FakeTerminal[]) {

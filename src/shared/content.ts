@@ -7,6 +7,16 @@
 
 export type AttachmentKind = 'image' | 'file';
 
+/**
+ * Normalized input attachment hint owned by WAX's Value convention. WAX does
+ * not classify media; adapters decide native delivery from the path and
+ * optional mediaType.
+ */
+export interface AttachmentHint {
+  readonly path: string | null;
+  readonly mediaType?: string;
+}
+
 export interface AttachmentDraft {
   readonly kind: AttachmentKind;
   readonly path: string;

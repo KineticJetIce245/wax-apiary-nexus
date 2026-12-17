@@ -5,7 +5,7 @@ import type {
   HarnessCapabilities,
   HarnessEvent,
 } from '../../src/adapters/harness.js';
-import type { AttachmentDraft } from '../../src/shared/content.js';
+import type { AttachmentHint } from '../../src/shared/content.js';
 import type { Project } from '../../src/project/kernel.js';
 
 interface QueuedPrompt {
@@ -64,7 +64,7 @@ export class QueuedAdapter implements HarnessAdapter {
     nativeId: string,
     executionId: string,
     text: string,
-    _attachments?: readonly AttachmentDraft[],
+    _attachments?: readonly AttachmentHint[],
   ): Promise<void> {
     this.prompts.push({ nativeId, executionId, text });
     const state = this.stateOf(nativeId);

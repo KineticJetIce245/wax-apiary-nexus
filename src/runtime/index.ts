@@ -15,7 +15,7 @@ export { isBeeResult, renderPrompt, serializeValue } from './executor.js';
 export { CODE_RULE_TIMEOUT_MS, assertCodeSyntax, runCodeRule } from './code-rule.js';
 export { evaluateGroupKey, matchesRule } from './definition-rules.js';
 export { assertJsonValue } from './json-value.js';
-export { assertValue, isAttachment, readAttachments, assertUserValue } from './runtime-input.js';
+export { assertValue, readAttachments, assertUserValue } from './runtime-input.js';
 export {
   applyDrop,
   applyFilter,
@@ -66,6 +66,7 @@ export type { WorkerCwdErrorCode, WorkerFailureCode, WorkerResult } from './work
 export type {
   AssembleGatherConfig,
   Attachment,
+  AttachmentHint,
   BatchGatherConfig,
   CompositionDefaults,
   CompositionDefinition,

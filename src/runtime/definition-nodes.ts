@@ -14,7 +14,7 @@ import {
   DEFAULT_QUEUE_TTL_MS,
 } from './definition-constants.js';
 import { parseSpreadConfig, parseGatherConfig } from './definition-flow-config.js';
-import { parseBeeIo, placeholderSources, type BeeIo } from './definition-io.js';
+import { parseBeeIo, type BeeIo } from './definition-io.js';
 import {
   ID_PATTERN,
   WHEN_VALUES,
@@ -147,14 +147,7 @@ function parseNode(
   const base = nodeBaseParts(id, header.minIntervalMs, io);
   const configPath = `${path}.config`;
   if (isTaskKind(header.kind)) {
-    return parseTaskNode(
-      header.kind,
-      header.config,
-      configPath,
-      base,
-      issues,
-      placeholderSources(io),
-    );
+    return parseTaskNode(header.kind, header.config, configPath, base, issues);
   }
   return parseControlNode(header.kind, header.config, configPath, base, issues);
 }
@@ -222,10 +215,9 @@ function parseTaskNode(
   configPath: string,
   base: NodeBaseParts,
   issues: string[],
-  placeholders: readonly string[],
 ): NodeDefinition | null {
   if (kind === 'forager') {
-    const parsed = parseForagerConfig(config, configPath, issues, placeholders);
+    const parsed = parseForagerConfig(config, configPath, issues);
     return parsed === null ? null : { ...base, kind, config: parsed };
   }
   if (kind === 'worker') {

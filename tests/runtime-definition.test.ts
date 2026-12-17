@@ -95,8 +95,8 @@ test('rejects unknown top-level fields so typos do not pass silently', () => {
   assert.ok(issues.some((issue) => issue.includes("unknown field 'node'")));
 });
 
-test('rejects unknown template placeholders in a forager prompt', () => {
-  const issues = issuesOf(
+test('accepts undeclared prompt placeholders but rejects malformed syntax', () => {
+  const accepted = parseComposition(
     minimal({
       nodes: {
         start: {
@@ -106,8 +106,20 @@ test('rejects unknown template placeholders in a forager prompt', () => {
       },
     }),
   );
+  assert.ok(accepted.nodes.has('start'));
 
-  assert.ok(issues.some((issue) => issue.includes("'{{task}}'")));
+  const issues = issuesOf(
+    minimal({
+      nodes: {
+        start: {
+          kind: 'forager',
+          config: { connection: 'codex', prompt: 'do {{}} and {{task}' },
+        },
+      },
+    }),
+  );
+  assert.ok(issues.some((issue) => issue.includes('empty template placeholder')));
+  assert.ok(issues.some((issue) => issue.includes('unterminated template placeholder')));
 });
 
 test('accepts positive minIntervalMs on nodes and defaults without a 1000 floor', () => {

@@ -138,16 +138,24 @@ with existing packets unchanged), `schemaVersion: 2` snapshots without written
 tombstones (legacy `tombstones` accepted and ignored on restore), R20 inspect
 gather counts (incomplete packets; batch `1` when non-empty), and merged
 full-value `lastOutput` for forager/worker write-back including inherited
-fields with drops applied. `waxd --help`/`-h` prints usage without
+fields with drops applied. M20b3 implements forager prompt/read decoupling
+(R13/R14): built-in forager reads is `[]`, placeholders need not be declared,
+present values project as text/JSON, absent paths render empty, fallback
+values feed prompts, `serializeValue` uses JSON for non-string-message values,
+there is no synthetic attachment prompt, and an empty/whitespace rendered
+prompt fails with a typed `ForagerExecutionError` without creating a
+conversation or submitting to the Workspace/adapter. M20b3 also implements
+the attachment contract (C2/R15/D18/附C2): WAX runtime/forager/user validation
+classifies nothing, normalizes every attachment slot to `{ path: string |
+null; mediaType?: string }` (non-object slots become `{ path: null }`, present
+`mediaType` is stringified), user `image`/`file` modalities require only a
+non-empty list, Codex and DSH/ACP adapters deliver native images when they
+choose and pass all remaining hints in adapter-owned text reference blocks;
+DSH's 25 MiB inline-image cap is removed. `waxd --help`/`-h` prints usage without
 starting adapters. The following
 approved directions and resolved design details are **not yet implemented**;
 DESIGN-DETAILS records their exact status and planned slice where assigned:
 
-- attachment handling delegated to adapters, with normalized
-  `{ path: string | null; mediaType?: string }` hints passed through and
-  non-image attachments actually delivered;
-- forager prompt/read decoupling, removal of built-in reads and the synthetic
-  attachment prompt, and empty-prompt no-submit;
 - lazy `fresh_once` creation that writes `bindings[nodeId] = sessionId` into
   `live.json` after first successful trigger and leaves legacy
   `graph-bindings.json` untouched, plus removing busy binding checks and

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { cloneAttachment, type Attachment, type AttachmentDraft } from '../shared/content.js';
+import { cloneAttachment, type Attachment, type AttachmentHint } from '../shared/content.js';
 import type { Project } from '../project/kernel.js';
 import { assertProjectDirectory } from '../project/project-directory.js';
 import type {
@@ -184,7 +184,7 @@ export class Workspace {
   async submit(
     conversationId: string,
     text: string,
-    attachments: readonly AttachmentDraft[] = [],
+    attachments: readonly AttachmentHint[] = [],
   ): Promise<Execution> {
     this.assertRunning();
     const conversation = this.conversations.get(conversationId);
@@ -340,7 +340,7 @@ export class Workspace {
   async replace(
     executionId: string,
     text: string,
-    attachments: readonly AttachmentDraft[] = [],
+    attachments: readonly AttachmentHint[] = [],
   ): Promise<Execution> {
     this.assertRunning();
     if (text.trim() === '') {

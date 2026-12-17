@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  BeeIoError,
   CompositionValidationError,
   createMemoryLog,
   parseComposition,
@@ -81,7 +80,7 @@ test('built-in I/O defaults match the ARCH table and an instance may override th
     assert.ok(node !== undefined, id);
     return { reads: node.reads, writes: node.writes };
   };
-  assert.deepEqual(io('f'), { reads: ['message'], writes: ['message'] });
+  assert.deepEqual(io('f'), { reads: [], writes: ['message'] });
   assert.deepEqual(io('w'), { reads: [], writes: ['message'] });
   for (const id of ['c', 'k', 'u', 's', 'g']) {
     assert.deepEqual(io(id), { reads: [], writes: [] }, id);
@@ -183,7 +182,7 @@ test('a missing declared read drops the input unless fallback supplies it', asyn
   });
 });
 
-test('a fallback may declare a prompt placeholder without a read list entry', async () => {
+test('a fallback may supply a prompt placeholder value without a read list entry', async () => {
   const definition = fastDefinition('fallback-placeholder', {
     start: {
       kind: 'forager',
@@ -485,7 +484,7 @@ test('a user answer writes lastOutput and stays bound to the hovered value', asy
   assert.deepEqual(runtime.snapshot().nodes['ask']?.lastOutput, answer);
 });
 
-test('forager prompt placeholders are dot paths declared in reads or fallback', () => {
+test('forager prompt placeholders validate syntax only and need not be declared', () => {
   const issuesFor = (prompt: string, extra: Record<string, unknown> = {}): string[] => {
     try {
       parseComposition({
@@ -503,31 +502,24 @@ test('forager prompt placeholders are dot paths declared in reads or fallback', 
   };
 
   assert.deepEqual(issuesFor('review {{message}}'), []);
-  assert.ok(issuesFor('{{input}}').some((issue) => issue.includes('must be declared')));
-  assert.ok(
-    issuesFor('{{meta.topic}}').some((issue) => issue.includes('must be declared')),
-  );
-  assert.deepEqual(
-    issuesFor('{{meta.topic}}', { fallback: { 'meta.topic': 'x' } }),
-    [],
-  );
+  assert.deepEqual(issuesFor('{{input}}'), []);
+  assert.deepEqual(issuesFor('{{meta.topic}}'), []);
+  assert.deepEqual(issuesFor('{{meta.topic}}', { fallback: { 'meta.topic': 'x' } }), []);
+  assert.ok(issuesFor('{{}}').some((issue) => issue.includes('empty template placeholder')));
   assert.ok(issuesFor('{{message}').some((issue) => issue.includes('unterminated')));
   assert.ok(issuesFor('{{meta.}}').some((issue) => issue.includes('not a dot path')));
 });
 
-test('renderPrompt renders strings, scalars and JSON and rejects a missing path', () => {
+test('renderPrompt renders present values and an absent path as empty text', () => {
   assert.equal(
-    renderPrompt('{{message}}/{{meta.flag}}/{{meta.n}}/{{meta.obj}}', {
+    renderPrompt('{{message}}/{{meta.flag}}/{{meta.n}}/{{meta.obj}}/{{meta.arr}}', {
       message: 'hi',
-      meta: { flag: true, n: 2, obj: { a: 1 } },
+      meta: { flag: true, n: 2, obj: { a: 1 }, arr: [1, 2] },
     }),
-    'hi/true/2/{"a":1}',
+    'hi/true/2/{"a":1}/[1,2]',
   );
   assert.equal(renderPrompt('{{meta.null}}', { meta: { null: null } }), 'null');
-  assert.throws(
-    () => renderPrompt('{{meta.topic}}', { meta: {} }),
-    (error: unknown) => error instanceof BeeIoError && error.code === 'missing-read',
-  );
+  assert.equal(renderPrompt('before{{meta.topic}}after', { meta: {} }), 'beforeafter');
 });
 
 test('forager filter and drop never leak into the produced lastOutput', async () => {

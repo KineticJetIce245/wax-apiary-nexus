@@ -14,7 +14,7 @@ import type {
   HarnessEvent,
 } from '../src/adapters/harness.js';
 import { SubmitOutcomeUnknownError } from '../src/adapters/harness.js';
-import type { AttachmentDraft } from '../src/shared/content.js';
+import type { AttachmentHint } from '../src/shared/content.js';
 import type { Project } from '../src/project/kernel.js';
 import { ProjectDirectoryError } from '../src/project/project-directory.js';
 import {
@@ -43,7 +43,7 @@ class FakeAdapter implements HarnessAdapter {
     nativeId: string;
     executionId: string;
     text: string;
-    attachments?: readonly AttachmentDraft[];
+    attachments?: readonly AttachmentHint[];
   }> = [];
   readonly cancellations: string[] = [];
   readonly resumes: Array<{ nativeId: string; cwd: string }> = [];
@@ -79,7 +79,7 @@ class FakeAdapter implements HarnessAdapter {
     nativeId: string,
     executionId: string,
     text: string,
-    attachments?: readonly AttachmentDraft[],
+    attachments?: readonly AttachmentHint[],
   ): Promise<void> {
     this.submissions.push({
       nativeId,
@@ -330,11 +330,9 @@ test('records attachment events, snapshots them, and ignores late attachments', 
 test('passes optional attachments through to the adapter', async (t) => {
   const { adapter, workspace, conversation } = await setup();
   t.after(() => workspace.stop());
-  const attachment: AttachmentDraft = {
-    kind: 'image',
+  const attachment: AttachmentHint = {
     path: 'C:\\tmp\\input.png',
-    mimeType: 'image/png',
-    name: 'input.png',
+    mediaType: 'image/png',
   };
   const execution = await workspace.submit(conversation.id, 'look at this', [attachment]);
   assert.equal(execution.state, 'running');
@@ -655,10 +653,10 @@ test('replace passes attachments through to the new submission', async (t) => {
   t.after(() => workspace.stop());
   const first = await workspace.submit(conversation.id, 'first');
   adapter.emit({ type: 'execution/completed', executionId: first.id, stopReason: 'end_turn' });
-  const attachment = { kind: 'file', path: 'C:/tmp/notes.txt', name: 'notes.txt', mimeType: 'text/plain' } as const;
+  const attachment = { path: 'C:/tmp/notes.txt', mediaType: 'text/plain' } as const;
   await workspace.replace(first.id, 'second', [attachment]);
   assert.equal(adapter.submissions[1]?.attachments?.length, 1);
-  assert.equal(adapter.submissions[1]?.attachments?.[0]?.name, 'notes.txt');
+  assert.equal(adapter.submissions[1]?.attachments?.[0]?.mediaType, 'text/plain');
 });
 
 

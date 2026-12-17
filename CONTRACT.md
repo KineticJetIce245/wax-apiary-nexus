@@ -151,25 +151,31 @@ Bee = {
 - **Value** is a free JSON object. `message` is the universal text convention;
   `attachments` is a hint list `{ path, mediaType? }`. Every other field is
   arbitrary JSON. There is no `kind`/`structured` wrapper.
-- **Attachments (C2/R14/R15):** WAX does not classify image/audio/file and has
-  no extension table (**Planned M20**). The adapter decides how to deliver an
-  attachment to its model. A malformed entry is normalized (`path` -> `null`,
-  `mediaType` -> `String(mediaType)`) to the widened shape `{ path: string |
-  null; mediaType?: string }` and passed to the adapter rather than dropped
-  (**Planned M20**): a non-empty string path stays, every other path becomes
-  `null`; a present `mediaType` is stringified, a missing one stays omitted.
-  There is no synthetic `"See attached input."` prompt; adapters must actually
-  pass attachments, including non-image files. Final non-image manifest format
-  is adapter-owned and not fixed here. Current code still classifies by
-  media-type prefix/extension in places, ignores some malformed entries, adds
-  the synthetic sentence, and does not deliver non-image attachments through
-  either adapter. Known gap.
+- **Attachments (C2/R15/D18/附C2, implemented M20b3):** WAX runtime, forager and
+  user validation do not classify image/audio/file and have no extension
+  table. The shared input hint is `AttachmentHint { path: string | null;
+  mediaType?: string }`; each adapter decides how to deliver an attachment to
+  its model. A malformed entry is normalized and passed to the adapter rather
+  than dropped: a non-empty string path stays, every other path becomes `null`;
+  a present `mediaType` is stringified with `String(...)`, a missing one stays
+  omitted; a non-object entry becomes `{ path: null }` and keeps its slot. A
+  non-array attachments field yields no hints on the forager path; user
+  validation still rejects non-arrays where an attachment list is required.
+  There is no synthetic `"See attached input."` prompt; adapters actually pass
+  attachments, including non-image files, via adapter-owned text/reference
+  blocks in their input items. The final manifest format is adapter-owned and
+  not fixed here. Codex uses native `localImage` when its own mediaType/
+  extension rule identifies an image with a usable path and a reference block
+  for every other hint. DSH/ACP inlines readable adapter-decided images only
+  when prompt capabilities allow images, with no WAX byte cap, and emits a
+  reference block for disabled, non-image, unreadable or null-path entries.
 - **RoleLabel** is a label only; it never routes or binds a session.
-- **Built-in I/O defaults:** forager currently `reads: ["message"]`,
-  `writes: ["message"]`; worker `reads: []`, `writes: ["message"]`;
+- **Built-in I/O defaults:** forager `reads: []`, `writes: ["message"]`;
+  worker `reads: []`, `writes: ["message"]`;
   condition/counter/user/spread/gather `reads: []`, `writes: []`. An instance
-  may override either list. **Planned (M20), R14:** remove forager built-in
-  `reads`; it does not default to `message` and does not auto-send anything.
+  may override either list. **Implemented (M20b3, R14):** forager has no
+  built-in `reads`; it does not default to `message` and does not auto-send
+  anything.
 - **reads (mandatory when declared):** a missing declared path fails activation
   unless `fallback` supplies a static default. `reads` is omitted or empty for
   a gather entry -> entry `{}`. Fallback values are static JSON. Prompt
@@ -343,21 +349,29 @@ Final rules:
 
 ### 3.3 Forager, worker, condition, user
 
-- **Forager:** current config `{ connection: non-empty string, prompt:
-  non-empty string }`. Current parser requires every `{{dot.path}}` in prompt
-  to be declared in reads/fallback and current runtime throws on missing path.
-  **Planned (M20):**
-  - placeholders are arbitrary dot paths and need not be declared in
-    reads/fallback; projection is string as-is, `null` -> `"null"`, numbers/
-    booleans -> `String`, objects/arrays -> JSON; an absent path without
-    fallback renders empty string;
-  - declared reads remain mandatory (missing declared read without fallback is
-    still an error);
-  - no built-in reads/no automatic `message`; prompt must say `{{message}}` to
-    send it; remove `"See attached input."`; empty rendered prompt sends nothing
-    to the adapter;
-  - whole-value `serializeValue`: string `message` as-is, otherwise JSON;
-    attachment-only Value renders as JSON preserving structure, not empty text.
+- **Forager (R13/R14, implemented M20b3):** config `{ connection: non-empty
+  string, prompt: non-empty string }`.
+  - Placeholders are arbitrary simple dot paths with syntax validation only
+    (non-empty, dot path, terminated braces); they need not be declared in
+    `reads`/`fallback`. Present values project as: string as-is, `null` ->
+    `"null"`, numbers/booleans -> `String`, objects/arrays -> JSON. An absent
+    path without fallback renders as the empty string.
+  - Declared reads remain mandatory: a missing declared read without fallback
+    still fails before rendering. Fallback values are patched into the
+    activation input and are usable by prompt placeholders.
+  - Built-in reads is `[]`; no automatic `message`. The prompt must include
+    `{{message}}` to send it. There is no synthetic `"See attached input."`
+    prompt.
+  - If the rendered prompt is empty or whitespace-only, nothing is sent to the
+    adapter, no execution is submitted, and no fresh conversation is created.
+    Current error/drop placeholder (until final error handling):
+    `WorkspaceForagerExecutor` throws a typed `ForagerExecutionError` with
+    state `failed` and static detail `rendered prompt is empty` (no raw prompt
+    content in the message), and the runtime records failure/drop under the
+    temporary error+drop policy.
+  - Whole-value `serializeValue`: a string `message` as-is, otherwise JSON;
+    an attachment-only Value renders as JSON preserving structure, not empty
+    text.
   - Attachments are delivered separately by adapters (§3 attachments).
 - **Worker (R16/R17, implemented M20a2):** config `{ command: non-empty string,
   args?: string[], cwd?: string, timeoutMs?: positive integer,
@@ -374,12 +388,16 @@ Final rules:
   `outputLimitBytes` are positive integers and apply per stream.
 - **Condition:** `{ when: Rule }`, selects `true`/`false` edge, produces no new
   value or last output.
-- **User:** `{ modality, prompt, choices? }`, current modalities `text`,
+- **User:** `{ modality, prompt, choices? }`, modalities `text`,
   `message`, `choice`, `yes-no`, `image`, `file`; `choice` requires non-empty
   unique choices. Answer validates modality and binds value to hovered
-  Pheromone. **Planned M20:** no media/image classification; public names
-  `image` and `file` remain, but each validates only that the attachment list
-  is non-empty; both map to `attachments` hints.
+  Pheromone. **Implemented (M20b3):** no media/image classification; public
+  names `image` and `file` remain, each validates only that `attachments` is a
+  non-empty array (multiple entries accepted), and both map to the same
+  normalized attachment hints. `message` keeps a string `message` plus an
+  optional `attachments` array (must be an array when present, no upper count
+  bound). Malformed entries retain slots via the shared hint normalization
+  (`path` -> `null`, present `mediaType` -> `String(...)`).
 - **Rules and paths:** simple dot paths only (`[A-Za-z0-9_-]+` segments,
   prototype keys forbidden, indices read-only). A rule is a declarative
   `{ path, equals|oneOf|exists|type }` or trusted local code block `{ code }`

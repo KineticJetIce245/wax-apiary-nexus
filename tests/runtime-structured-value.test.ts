@@ -4,9 +4,9 @@ import test from 'node:test';
 import {
   assertJsonValue,
   assertValue,
-  isAttachment,
   parseComposition,
   PheromoneRuntime,
+  readAttachments,
   type Value,
 } from '../src/runtime/index.js';
 import { fastDefinition, text } from './support/m19-runtime.js';
@@ -43,9 +43,9 @@ test('a Value is any free JSON object: message, attachments, arbitrary fields', 
     'message',
     'meta',
   ]);
-  assert.equal(isAttachment({ path: '/tmp/a.png' }), true);
-  assert.equal(isAttachment({ path: '' }), false);
-  assert.equal(isAttachment({ path: '/a', kind: 'image' }), false);
+  assert.deepEqual(readAttachments(value), [
+    { path: '/tmp/a.png', mediaType: 'image/png' },
+  ]);
 });
 
 test('a Value root is a JSON object, not an array or null', () => {

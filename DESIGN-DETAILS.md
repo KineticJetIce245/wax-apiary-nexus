@@ -42,43 +42,38 @@ Status markers used below:
 
 ### 1.2 Attachments
 
-Final rule — **Planned (M20)**:
+**Approved / implemented (M20b3; C2/R15/D18/附C2).**
 
-- WAX's contract layer does not classify attachments as image/audio/file and
-  has no extension table. An attachment hint carries `{ path, mediaType? }`;
-  the adapter decides how to present it to its native harness, including
-  whether to use native inline image support. `mediaType` is a hint, not an
-  enum or an identity.
+- WAX's contract, runtime, forager and user validation do not classify
+  attachments as image/audio/file and have no extension table. The shared
+  input hint is `{ path: string | null; mediaType?: string }`. `mediaType` is
+  a hint, not an enum or an identity.
 - A malformed attachment entry is not silently discarded. It is normalized and
-  passed to the adapter with the widened shape
-  `{ path: string | null; mediaType?: string }`: a non-empty string `path`
-  stays as-is and every other value becomes `null`; a present `mediaType` is
-  coerced with `String(...)`, while a missing `mediaType` stays omitted.
-  Adapters own interpretation and delivery of the normalized hint.
+  passed to the adapter: a non-empty string `path` stays as-is and every other
+  value becomes `null`; a present `mediaType` is coerced with `String(...)`,
+  while a missing `mediaType` stays omitted. A non-object entry becomes
+  `{ path: null }`, retaining its slot. A non-array `attachments` field yields
+  no attachments on the forager path; user validation still rejects a
+  non-array where an attachment list is required. `readAttachments` and user
+  validation apply this normalization, and forager input-to-adapter hints use
+  it too.
 - Attachments are independent of prompt text. There is no synthetic
   `"See attached input."` prompt dependency. An adapter must actually pass
   attachments to the model (a path manifest, native file reference or another
   adapter-chosen mechanism); the exact mechanism is adapter-local.
-  The final non-image manifest format is not fixed by this contract; it
-  remains adapter-owned.
-- The DSH adapter's 25 MiB inline-image limit is removed from WAX; WAX imposes
-  no such hard cap. Whether and how an adapter handles a large or unreadable
-  attachment remains adapter policy.
-
-Current implementation (not final):
-
-- Runtime/forager code classifies attachments using a `mediaType` prefix plus
-  filename extension tables. Malformed entries in a Value are silently ignored
-  on the forager path; user-answer validation rejects malformed entries.
-- Forager input still substitutes `"See attached input."` when the rendered
-  prompt is blank and attachments exist; `serializeValue` renders an
-  attachment-only Value as an empty string.
-- Codex and DSH/ACP adapters only deliver qualifying images (native image
-  blocks or local-image input). Non-image attachments are currently not
-  delivered at all: no text manifest is generated despite comments that mention
-  one. This is a known gap to fix under the approved attachment rule.
-- DSH still enforces a 25 MiB inline-image cap and silently skips an image over
-  that limit or unreadable at send time.
+  The final manifest format is adapter-owned and not standardized by this
+  contract.
+- Implemented delivery (M20b3): each adapter decides inline images locally.
+  Codex puts the main text first, sends native `localImage` for an
+  adapter-decided image with a usable path, and appends a separate
+  adapter-owned text reference block for every remaining hint (including
+  non-images and null paths). DSH/ACP inlines adapter-decided images only when
+  `imageEnabled` and the file is readable, with no WAX byte cap; non-images,
+  disabled images, unreadable paths and null paths are delivered in a separate
+  adapter-owned text reference block rather than silently skipped.
+- The former 25 MiB DSH inline-image cap is removed from WAX (D18); WAX imposes
+  no such hard limit. Unreadable or oversized attachment handling remains
+  adapter policy.
 
 ## 2. Coordination documents and validation
 
@@ -208,6 +203,9 @@ Schedule = { scheduleId: string, targetBee: beeId, at: string } // exactly one
   `prototype` are forbidden. Numeric indices (`0`, `1`, ...) are legal only for
   reads; writes, filter paths and drop paths address arrays as whole values and
   reject index segments.
+- **Forager prompt placeholders (R13, implemented M20b3):** placeholder syntax
+  is validated at parse time (non-empty simple dot path, terminated braces),
+  but a placeholder need not be declared in `reads` or `fallback`.
 - **IDs:** runtime ids/edges/triggers match `^[a-z0-9][a-z0-9._-]{0,63}$`.
   Public document string fields are non-empty, at most their published length,
   and reject ASCII control characters. Live ids are at most 128 characters and
@@ -247,7 +245,7 @@ Current built-in `reads`/`writes`:
 
 | kind | reads | writes |
 | --- | --- | --- |
-| forager | `["message"]` | `["message"]` |
+| forager | `[]` | `["message"]` |
 | worker | `[]` | `["message"]` |
 | condition | `[]` | `[]` |
 | counter | `[]` | `[]` |
@@ -255,22 +253,19 @@ Current built-in `reads`/`writes`:
 | spread | `[]` | `[]` |
 | gather | `[]` | `[]` |
 
-An instance may override `reads`/`writes`. **Planned (M20), R14:** remove the
-forager built-in `reads`; it no longer defaults to `["message"]` and no longer
-automatically sends `message`. A forager sends only what its prompt template
-defines; write `prompt: "{{message}}"` to reproduce the old behavior. Other
-kinds' defaults are unchanged.
+**Approved / implemented (M20b3, R14):** an instance may override
+`reads`/`writes`. The forager built-in `reads` is `[]`; it does not default to
+`["message"]` and does not automatically send `message`. A forager sends only
+what its prompt template defines; write `prompt: "{{message}}"` to reproduce
+the old behavior. Other kinds' defaults are unchanged.
 
 ### 3.2 Forager
 
-Current config: `{ connection: non-empty string, prompt: non-empty string }`.
-`connection` is metadata used to infer a harness for fresh bindings when it is
-`codex` or `dsh`; the binding chooses the actual session. Current parser
-requires every `{{dot.path}}` placeholder in `prompt` to be declared in `reads`
-or a `fallback` key and rejects empty/malformed placeholders. Runtime currently
-throws if a placeholder path is absent.
+**Approved / implemented (M20b3, R13/R14).**
 
-Final rules — **Planned (M20)** where current code differs:
+Config: `{ connection: non-empty string, prompt: non-empty string }`.
+`connection` is metadata used to infer a harness for fresh bindings when it is
+`codex` or `dsh`; the binding chooses the actual session.
 
 - Prompt template placeholders are arbitrary simple dot paths and need not be
   declared in `reads` or `fallback` (R13). String values render verbatim;
@@ -278,24 +273,29 @@ Final rules — **Planned (M20)** where current code differs:
   arrays render as JSON (R14). A placeholder whose path is absent and has no
   fallback renders as the empty string. A path explicitly declared in `reads`
   that is absent and has no fallback still fails the mandatory read check before
-  rendering.
+  rendering. Prompt syntax validation still rejects empty, non-dot-path and
+  unterminated placeholders.
 - Declared `reads` are still mandatory input requirements; `fallback` supplies
-  static defaults for missing paths. Prompt access and read validation are
-  decoupled.
-- Remove the attachment-only `"See attached input."` prompt. `serializeValue`
-  projects a whole Value to text: a string `message` renders as itself;
+  static defaults for missing paths, and prompt rendering receives the full
+  resolved Value (including fallback-enriched fields). Prompt access and read
+  validation are decoupled.
+- Built-in forager `reads` is `[]`; a forager sends only what its template
+  defines. There is no attachment-only `"See attached input."` prompt.
+  `serializeValue` projects a whole Value to text: a string `message` renders
+  as itself;
   otherwise JSON is used. An attachment-only Value is JSON preserving its
   structure, not an empty string. Attachments are delivered separately by the
   adapter (§1.2).
 - If the rendered prompt is empty (or whitespace only), the forager sends
-  nothing to the adapter and does not submit an execution.
+  nothing to the adapter, does not submit an execution, and does not create a
+  fresh conversation. Current error/drop placeholder (until final error
+  handling): `WorkspaceForagerExecutor` throws a typed
+  `ForagerExecutionError` with state `failed` and static detail
+  `rendered prompt is empty` (no raw prompt content in the message); the
+  runtime records the node failure and drops that input under §13.2's
+  temporary error+drop policy.
 - Model reply becomes `{ message, attachments? }`; `message` is reply text and
   returned attachments use normalized hint entries.
-
-Current prompt rendering (not final where it conflicts): `renderPrompt` uses
-the same value formatting for present values but throws on an absent path;
-`serializeValue` returns empty string for an attachment-only object. The
-synthetic prompt sentence is still emitted.
 
 ### 3.3 Worker
 
@@ -337,19 +337,18 @@ timeoutMs?: positive integer, outputLimitBytes?: positive integer }`.
   `choice` requires a non-empty list of unique non-empty strings; `choices` is
   rejected for other modalities.
   - `text`/`message` require string `message`; `message` also accepts an
-    `attachments` array. `yes-no` requires boolean `boolean`. `choice` requires
-    string `choice` among the configured labels. `image` and `file` currently
-    require exactly one attachment and `image` currently performs attachment
-    classification.
+    optional `attachments` array (must be an array when present; no upper
+    count bound). `yes-no` requires boolean `boolean`. `choice` requires
+    string `choice` among the configured labels. `image` and `file` keep their
+    public names but each validates only that `attachments` is a non-empty
+    array; both accept multiple entries and perform no media-type or extension
+    classification (implemented M20b3).
   - Answer mappings: `text`/`message` -> `message` plus `attachments` for
     `message`; `choice` -> `choice`; `yes-no` -> `boolean`; attachments ->
-    `attachments: [{ path, mediaType? }]`. A JSON object answer is used as-is
-    when no modality restricts it.
-  - **Planned (M20):** remove attachment image/audio classification from the
-    user contract too. The public modality names `image` and `file` remain, but
-    each validates only that its answer attachment list is non-empty; both map
-    to the same `attachments` hints. They must not infer kind from media-type
-    prefix or extension.
+    `attachments` hints using the shared `readAttachments` normalization
+    (malformed entries retain their slots as `{ path: null }` and a present
+    `mediaType` is stringified). A JSON object answer is used as-is when no
+    modality restricts it.
   - A user bee parks its Pheromone as a persisted hover with a random token
     `hv_<uuid>`; answer updates the same Pheromone and continues. It writes a
     last output equal to the answered value.
@@ -362,7 +361,11 @@ timeoutMs?: positive integer, outputLimitBytes?: positive integer }`.
   activation value is a `BeeIoError` (`missing-read`) unless a static
   `fallback` entry supplies it. Fallback is applied to a copy for the
   activation, never mutating the stored Pheromone value. Missing fallback keys
-  not listed in `reads` are also patched for prompt access.
+  not listed in `reads` are also patched for prompt access. Prompt placeholders
+  are decoupled from reads: they read any path in the resolved activation input
+  (fallback values included) and an absent path renders empty text, while a
+  declared read without a value or fallback still fails before rendering
+  (M20b3 R13/R14).
 - **writes:** list of write-mode dot paths asserted against the filtered reply
   after filtering and before merge. `null` counts as present; an empty list
   requires nothing. Missing declared path is `missing-write`. It is an
@@ -1154,7 +1157,9 @@ Until replaced:
 1. A failed activation clears active, logs a typed failure (when a log sink is
    present), and drops that input. The same Bee continues with its next
    receptor entry; other Bees/LiveHives continue. No replay of side-effecting
-   work.
+   work. A forager's empty or whitespace-only rendered prompt follows this path
+   via a typed `ForagerExecutionError` `failed` outcome without calling the
+   Workspace/adapter (§3.2, M20b3).
 2. An internal move or spread emission to a full target receptor drops that
    copy/item and logs it; no retry, no blocking, other spread copies still
    emit. R9 is approved only as a temporary rule.
@@ -1228,7 +1233,7 @@ Until replaced:
 | DSH/ACP adapter timeouts | initialize 30 s, session ops 30 s, stop 5 s | Approved D15 |
 | Codex probe | timeout 15 s; minimum version 0.166.0, reject startup if lower | Approved D16 |
 | ConversationStore lock | wait up to 2 s; stale lock 30 s | Approved D17 |
-| DSH inline images | Current 25 MiB cap silently skips excess/unreadable | Cap removal D18 Planned M20 |
+| DSH inline images | No WAX byte cap; adapter inlines readable images when enabled, otherwise emits an adapter-owned reference manifest | D18 implemented M20b3 |
 | Worker default timeout | 60000 ms, `worker.config.timeoutMs` positive integer | Approved R17; implemented |
 | Worker per-stream output cap | 65536 bytes (64 KiB), `worker.config.outputLimitBytes` positive integer | Approved R17; implemented M20a2 |
 | Worker kill cleanup | 5 s kill grace; 2 s `taskkill` wait | Approved D21b |
@@ -1261,10 +1266,10 @@ Approved and currently retained:
 Use this checklist when implementing M20; each row is a contract difference,
 not an optional cleanup:
 
-- [ ] Remove attachment classification from WAX runtime/forager/user; deliver
+- [x] Remove attachment classification from WAX runtime/forager/user; deliver
   all normalized `{ path: string | null; mediaType?: string }` hints; keep user
   `image`/`file` names as non-empty attachment-count checks; remove synthetic
-  prompt and 25 MiB DSH cap.
+  prompt and 25 MiB DSH cap (M20b3 C2/R15/D18/附C2).
 - [ ] Rename schema-visible rules already covered by public docs; keep
   `live.json`/HiveTemplate top-level lenient, subobject/Honey strict.
 - [x] Schedule any Bee including control kinds (M20a3 C1); schedule input
@@ -1283,8 +1288,8 @@ not an optional cleanup:
   `GatherInputError` log + drop), merged full `lastOutput`, R20 inspect counts,
   `schemaVersion: 2` without written tombstones and shape-tolerant legacy
   tombstone ignoring.
-- [ ] Forager prompt/read decoupling, projection, empty prompt sends nothing,
-  no built-in reads.
+- [x] Forager prompt/read decoupling, projection, empty prompt sends nothing,
+  no built-in reads (M20b3 R13/R14).
 - [x] Worker cwd anywhere without project containment; configurable
   `outputLimitBytes` default 65536; configurable `timeoutMs` default 60000
   (M20a2 R16/R17).

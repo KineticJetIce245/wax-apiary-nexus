@@ -19,7 +19,7 @@ import {
   type PersistedField,
   type Value,
 } from '../../src/runtime/index.js';
-import type { AttachmentDraft } from '../../src/shared/content.js';
+import type { AttachmentHint } from '../../src/shared/content.js';
 import { SessionRegistry } from '../../src/session/session-registry.js';
 import { Workspace } from '../../src/session/workspace.js';
 import { HoneyStore } from '../../src/storage/honey.js';
@@ -79,7 +79,7 @@ export class RecordingAdapter implements HarnessAdapter {
     nativeId: string,
     executionId: string,
     text: string,
-    _attachments?: readonly AttachmentDraft[],
+    _attachments?: readonly AttachmentHint[],
   ): Promise<void> {
     this.allPrompts.push(text);
     const prompts = this.promptsByNative.get(nativeId) ?? [];

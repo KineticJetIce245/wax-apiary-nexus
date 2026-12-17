@@ -166,6 +166,36 @@ test('worker stdout is trimmed at the end and becomes the field-owned lastOutput
   });
 });
 
+test('worker lastOutput is the merged value including inherited input fields', async () => {
+  const definition = parseComposition({
+    schemaVersion: 1,
+    id: 'worker-merged-output',
+    nodes: {
+      work: {
+        kind: 'worker',
+        config: nodeConfig('process.stdout.write("worker output")'),
+      },
+    },
+    edges: [],
+  });
+  const runtime = new PheromoneRuntime(definition, {
+    executeForager: recorder().executor,
+    now: () => START,
+  });
+
+  await runtime.admit('work', {
+    message: 'seed',
+    inherited: { keep: true },
+    meta: { n: 1 },
+  });
+  await runtime.settle();
+  assert.deepEqual(runtime.snapshot().nodes['work']?.lastOutput, {
+    message: 'worker output',
+    inherited: { keep: true },
+    meta: { n: 1 },
+  });
+});
+
 test('two worker activations stay queued and never overlap', async () => {
   let clock = START;
   const log = createMemoryLog();

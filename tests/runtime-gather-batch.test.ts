@@ -236,7 +236,7 @@ test('no-match and missing-read inputs are typed drops; first declared match win
   assert.equal(failureMessages(missingRead.log.entries, 'gather')[0], 'gather-input');
 });
 
-test('batch has no tombstone and Rest is driven by the accumulated input', async () => {
+test('batch has no tombstones and Rest is driven by the accumulated input', async () => {
   const { runtime } = setup(batchDefinition('batch-rest', { types: { t: TYPE_T } }));
 
   await runtime.admit('gather', { role: 't', message: 'queued' });
@@ -244,12 +244,42 @@ test('batch has no tombstone and Rest is driven by the accumulated input', async
   let gather = runtime.snapshot().nodes['gather']?.gather;
   assert.equal(runtime.snapshot().rest, false);
   assert.equal(gather?.groups.length, 0);
-  assert.equal(gather?.tombstones.length, 0);
+  assert.equal(Object.hasOwn(gather ?? {}, 'tombstones'), false);
 
   await runtime.admit('gather', flush);
   await runtime.settle();
   gather = runtime.snapshot().nodes['gather']?.gather;
   assert.equal(runtime.snapshot().rest, true);
   assert.deepEqual(gather?.batch, { t: [] });
-  assert.equal(gather?.tombstones.length, 0);
+  assert.equal(Object.hasOwn(gather ?? {}, 'tombstones'), false);
+});
+
+test('batch default shares the per-type typeQueueMax bound and flushes in declaration order', async () => {
+  const definition = gatherDefinition('batch-default-max', {
+    strategy: 'batch',
+    batch: { signal: SIGNAL },
+    typeQueueMax: 1,
+    types: {
+      a: { match: { path: 'role', equals: 'a' }, reads: ['message'] },
+      default: {},
+    },
+  });
+  const { runtime, log } = setup(definition);
+
+  await runtime.admit('gather', { message: 'loose-kept' });
+  await runtime.admit('gather', { message: 'loose-dropped' });
+  await runtime.admit('gather', { role: 'a', message: 'a1' });
+  await runtime.settle();
+  assert.deepEqual(failureMessages(log.entries, 'gather'), ['gather-input']);
+  assert.equal(runtime.snapshot().rest, false);
+
+  await runtime.admit('gather', flush);
+  await runtime.settle();
+  const output = runtime.snapshot().nodes['gather']?.lastOutput;
+  assert.deepEqual(output, {
+    a: ['a1'],
+    default: [{ message: 'loose-kept' }],
+  });
+  assert.deepEqual(Object.keys(output ?? {}), ['a', 'default']);
+  assert.equal(runtime.snapshot().rest, true);
 });

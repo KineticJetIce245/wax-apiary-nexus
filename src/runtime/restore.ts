@@ -72,7 +72,6 @@ export function applyPersistedField(
   states: ReadonlyMap<NodeId, NodeState>,
   field: PersistedField,
   log: RuntimeLogFieldsSink,
-  now: () => number,
 ): RecoveryReport {
   assertCompatible(definition, field);
   const report: { resumedHovers: NodeId[]; active: NodeId[] } = {
@@ -84,7 +83,7 @@ export function applyPersistedField(
     if (saved === undefined) {
       continue;
     }
-    restoreNode(node, stateOf(states, id), saved, report, now());
+    restoreNode(node, stateOf(states, id), saved, report);
   }
   log({
     event: 'runtime.restored',
@@ -124,7 +123,6 @@ function restoreNode(
   state: NodeState,
   saved: PersistedNodeState,
   report: { resumedHovers: NodeId[]; active: NodeId[] },
-  now: number,
 ): void {
   if (saved.receptor !== undefined && saved.receptor.length > 0) {
     state.receptor = saved.receptor.map(cloneEntry);
@@ -139,7 +137,7 @@ function restoreNode(
     state.state = structuredClone(saved.state);
   }
   if (saved.gather !== undefined) {
-    restoreGatherState(node, saved.gather, state, now);
+    restoreGatherState(node, saved.gather, state);
   }
   restoreHover(node, state, saved, report);
   restoreActive(node, state, saved, report);

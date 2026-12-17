@@ -202,6 +202,45 @@ test('a malformed v2 pending Pheromone is rejected instead of silently dropped',
   assert.throws(() => store.load(), HoneyIncompatibleError);
 });
 
+test('v2 gather state accepts and drops legacy tombstones but still rejects other unknown fields', () => {
+  const store = HoneyStore.forComposition(tempRoot(), 'apiary', 'honey-gather-legacy');
+  writeField(store, {
+    schemaVersion: 2,
+    compositionId: 'honey-gather-legacy',
+    graphRevision: 'rev',
+    rest: false,
+    nodes: {
+      gather: {
+        gather: {
+          strategy: 'assemble',
+          groups: [{ entries: { t: ['x'] } }],
+          tombstones: [{ key: 'k', closedAt: '2026-01-01T00:00:00.000Z' }, [], 'x', null],
+        },
+      },
+    },
+  });
+  const loaded = store.load();
+  assert.ok(loaded !== undefined);
+  const gather = loaded.nodes['gather']?.gather;
+  assert.deepEqual(gather, { strategy: 'assemble', groups: [{ entries: { t: ['x'] } }] });
+  assert.equal(Object.hasOwn(gather ?? {}, 'tombstones'), false);
+
+  const unknown = HoneyStore.forComposition(tempRoot(), 'apiary', 'honey-gather-unknown');
+  writeField(unknown, {
+    schemaVersion: 2,
+    compositionId: 'honey-gather-unknown',
+    graphRevision: 'rev',
+    rest: false,
+    nodes: {
+      gather: {
+        gather: { strategy: 'assemble', groups: [], tombstones: [], extra: true },
+      },
+    },
+  });
+  assert.throws(() => unknown.load(), HoneyIncompatibleError);
+  assert.throws(() => unknown.load(), /unknown field 'extra'/);
+});
+
 test('an exported field matches the persisted contract', () => {
   const runtime = new PheromoneRuntime(definition('contract'), {
     executeForager: passthrough,

@@ -322,7 +322,7 @@ test('trigger waits out minInterval pacing and reaches Rest', async (t) => {
   const gather = nodeStatus(status, 'gather');
   assert.equal(gather.pending, false);
   assert.equal(gather.receptor, 0);
-  assert.equal(gather.gathers, 1);
+  assert.equal(gather.gathers, 0);
   assert.deepEqual(env.adapter.closedNativeIds, []);
 });
 

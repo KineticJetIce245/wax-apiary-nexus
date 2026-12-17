@@ -36,9 +36,12 @@ test('the M19 gather assemble config parses and executes instead of throwing not
   await runtime.settle();
 
   // One type with count 1 completes immediately; no task Bee runs.
-  assert.deepEqual(runtime.snapshot().nodes['gather']?.lastOutput, { draft: ['x'] });
-  assert.equal(runtime.snapshot().nodes['gather']?.active, undefined);
-  assert.equal(runtime.snapshot().rest, true);
+  const snapshot = runtime.snapshot();
+  assert.deepEqual(snapshot.nodes['gather']?.lastOutput, { draft: ['x'] });
+  assert.equal(snapshot.nodes['gather']?.active, undefined);
+  assert.equal(snapshot.nodes['gather']?.gather?.groups.length, 0);
+  assert.equal(Object.hasOwn(snapshot.nodes['gather']?.gather ?? {}, 'tombstones'), false);
+  assert.equal(snapshot.rest, true);
   assert.equal(executor.calls.length, 0);
   assert.equal(
     log.entries.some((entry) => entry.event === 'node.failed'),

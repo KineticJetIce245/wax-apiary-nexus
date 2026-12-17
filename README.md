@@ -131,7 +131,14 @@ M20b1 implements the gather config and matching layer: reserved `default`
 type (`{ count }` in assemble, `{}` in batch), declaration-order first-hit
 matching, whole-Value `default` entries, per-ordinary-type `fallback` maps,
 assemble-only `assembleQueueMax` (default 256), batch-only `typeQueueMax`
-(default 256), and codec round-trip. `waxd --help`/`-h` prints usage without
+(default 256), and codec round-trip. M20b2 implements bounded FIFO gather
+packet queues (`assembleQueueMax` counts incomplete packets; full slots open
+new packets per key; needing a new packet at the bound is a logged typed drop
+with existing packets unchanged), `schemaVersion: 2` snapshots without written
+tombstones (legacy `tombstones` accepted and ignored on restore), R20 inspect
+gather counts (incomplete packets; batch `1` when non-empty), and merged
+full-value `lastOutput` for forager/worker write-back including inherited
+fields with drops applied. `waxd --help`/`-h` prints usage without
 starting adapters. The following
 approved directions and resolved design details are **not yet implemented**;
 DESIGN-DETAILS records their exact status and planned slice where assigned:
@@ -141,10 +148,6 @@ DESIGN-DETAILS records their exact status and planned slice where assigned:
   non-image attachments actually delivered;
 - forager prompt/read decoupling, removal of built-in reads and the synthetic
   attachment prompt, and empty-prompt no-submit;
-- gather packet-queue runtime behavior bounded by `assembleQueueMax` (default
-  256; config and matching already implemented in M20b1), merged-value
-  `lastOutput`, `schemaVersion: 2` without written tombstones, and the
-  corresponding status counts;
 - lazy `fresh_once` creation that writes `bindings[nodeId] = sessionId` into
   `live.json` after first successful trigger and leaves legacy
   `graph-bindings.json` untouched, plus removing busy binding checks and

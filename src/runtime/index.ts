@@ -92,7 +92,6 @@ export type {
   GatherNode,
   GatherState,
   GatherStateSnapshot,
-  GatherTombstone,
   HoverSpec,
   JsonValue,
   NodeBase,

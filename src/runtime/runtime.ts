@@ -254,7 +254,6 @@ export class PheromoneRuntime {
       runtime.engine.states,
       field,
       (entry) => runtime.log(entry),
-      runtime.engine.now,
     );
     const stateLock = runtime.engine.stateLock;
     stateLock.runSync(() => {

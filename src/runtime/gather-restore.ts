@@ -3,16 +3,14 @@
  *
  * `honey.ts` validates the JSON shape and fails closed on unknown fields. This
  * module cross-checks the saved state against the live gather config: strategy,
- * declared type names, queue bounds, group-key rules, tombstone shape and the
- * invariant that a completed group is emitted immediately and never persisted.
- * A mismatch fails closed; nothing is replayed.
+ * declared type names, per-type slot caps, packet/queue bounds, group-key rules
+ * and the invariant that a completed packet is emitted immediately and never
+ * persisted. Multiple packets (including duplicate keys when grouped) are
+ * valid; legacy `tombstones` fields are ignored and never restored. A mismatch
+ * fails closed; nothing is replayed.
  */
 
-import {
-  gatherTypeCount,
-  isGatherGroupComplete,
-  pruneGatherTombstones,
-} from './gather-state.js';
+import { gatherTypeCount, isGatherGroupComplete } from './gather-state.js';
 import { FieldRestoreError } from './errors.js';
 import type {
   AssembleGatherConfig,
@@ -20,7 +18,6 @@ import type {
   GatherGroup,
   GatherState,
   GatherStateSnapshot,
-  GatherTombstone,
   GatherTypeConfig,
   JsonValue,
   NodeDefinition,
@@ -32,13 +29,12 @@ export function restoreGatherState(
   node: NodeDefinition,
   saved: GatherStateSnapshot,
   state: NodeState,
-  now: number,
 ): void {
   if (node.kind !== 'gather') {
     fail(`persisted field has gather state for non-gather node '${node.id}'`);
   }
-  if (!Array.isArray(saved.groups) || !Array.isArray(saved.tombstones)) {
-    fail(`persisted gather '${node.id}' has a malformed group or tombstone list`);
+  if (!Array.isArray(saved.groups)) {
+    fail(`persisted gather '${node.id}' has a malformed group list`);
   }
   if (saved.strategy !== node.config.strategy) {
     fail(
@@ -48,7 +44,7 @@ export function restoreGatherState(
   }
   state.gather =
     node.config.strategy === 'assemble'
-      ? restoreAssemble(node.id, node.config, saved, now)
+      ? restoreAssemble(node.id, node.config, saved)
       : restoreBatch(node.id, node.config, saved);
 }
 
@@ -56,18 +52,13 @@ function restoreAssemble(
   beeId: string,
   config: AssembleGatherConfig,
   saved: GatherStateSnapshot,
-  now: number,
 ): GatherState {
+  assertPacketCount(beeId, config, saved.groups.length);
   const groups = saved.groups.map((group, index) =>
     restoreGroup(beeId, config, group, index),
   );
   assertGroupKeys(beeId, config, groups);
-  const tombstones = restoreTombstones(beeId, saved.tombstones);
-  assertTombstoneKeys(beeId, config, groups, tombstones);
-  assertTypeQueueTotals(beeId, config, groups);
-  const state: GatherState = { strategy: 'assemble', groups, tombstones };
-  pruneGatherTombstones(state, now);
-  return state;
+  return { strategy: 'assemble', groups };
 }
 
 function restoreBatch(
@@ -75,8 +66,8 @@ function restoreBatch(
   config: BatchGatherConfig,
   saved: GatherStateSnapshot,
 ): GatherState {
-  if (saved.groups.length > 0 || saved.tombstones.length > 0) {
-    fail(`persisted gather '${beeId}' is a batch accumulator but has groups or tombstones`);
+  if (saved.groups.length > 0) {
+    fail(`persisted gather '${beeId}' is a batch accumulator but has groups`);
   }
   const queues = saved.batch;
   if (queues === undefined) {
@@ -87,7 +78,6 @@ function restoreBatch(
   return {
     strategy: 'batch',
     groups: [],
-    tombstones: [],
     batch: restored,
   };
 }
@@ -180,51 +170,18 @@ function assertBatchQueueBounds(
   }
 }
 
-/**
- * Temporary pre-M20b2 check: entries held for one type across every open
- * assemble group are compared against `assembleQueueMax`; M20b2 replaces this
- * with the packet-queue bound.
- */
-function assertTypeQueueTotals(
+/** Open packets are bounded by `assembleQueueMax`, counting every packet. */
+function assertPacketCount(
   beeId: string,
   config: AssembleGatherConfig,
-  groups: readonly GatherGroup[],
+  count: number,
 ): void {
-  const held: Record<string, number> = {};
-  for (const group of groups) {
-    for (const [name, queue] of Object.entries(group.entries)) {
-      held[name] = (held[name] ?? 0) + queue.length;
-    }
+  if (count > config.assembleQueueMax) {
+    fail(
+      `persisted gather '${beeId}' has ${String(count)} incomplete packets, ` +
+        `over assembleQueueMax ${String(config.assembleQueueMax)}`,
+    );
   }
-  for (const [name, total] of Object.entries(held)) {
-    if (total > config.assembleQueueMax) {
-      fail(
-        `persisted gather '${beeId}' type '${name}' holds ${String(total)} entries ` +
-          `across open groups, over assembleQueueMax ${String(config.assembleQueueMax)}`,
-      );
-    }
-  }
-}
-
-function restoreTombstones(beeId: string, saved: readonly GatherTombstone[]): GatherTombstone[] {
-  const seen = new Set<string>();
-  return saved.map((tombstone, index) => {
-    const path = `persisted gather '${beeId}'.tombstones[${String(index)}]`;
-    if (typeof tombstone.key !== 'string' || tombstone.key.trim() === '') {
-      fail(`${path}.key: expected a non-empty group key`);
-    }
-    if (seen.has(tombstone.key)) {
-      fail(`${path}.key: duplicate closed group '${tombstone.key}'`);
-    }
-    if (
-      typeof tombstone.closedAt !== 'string' ||
-      !Number.isFinite(Date.parse(tombstone.closedAt))
-    ) {
-      fail(`${path}.closedAt: expected an ISO timestamp`);
-    }
-    seen.add(tombstone.key);
-    return { key: tombstone.key, closedAt: tombstone.closedAt };
-  });
 }
 
 function assertGroupKeys(
@@ -233,36 +190,15 @@ function assertGroupKeys(
   groups: readonly GatherGroup[],
 ): void {
   if (config.groupBy === undefined) {
-    if (groups.length > 1 || groups.some((group) => group.key !== undefined)) {
+    if (groups.some((group) => group.key !== undefined)) {
       fail(`persisted gather '${beeId}' has keyed groups but its config has no groupBy`);
     }
     return;
   }
-  const seen = new Set<string>();
+  // Duplicate keys are valid: multiple open packets may share one key.
   for (const group of groups) {
-    if (group.key === undefined || seen.has(group.key)) {
-      fail(
-        `persisted gather '${beeId}' has a missing or duplicate group key ` +
-          `('${group.key ?? ''}'); the config groups by key`,
-      );
-    }
-    seen.add(group.key);
-  }
-}
-
-function assertTombstoneKeys(
-  beeId: string,
-  config: AssembleGatherConfig,
-  groups: readonly GatherGroup[],
-  tombstones: readonly GatherTombstone[],
-): void {
-  if (config.groupBy === undefined && tombstones.length > 0) {
-    fail(`persisted gather '${beeId}' has tombstones but its config has no groupBy`);
-  }
-  const closed = new Set(tombstones.map((tombstone) => tombstone.key));
-  for (const group of groups) {
-    if (group.key !== undefined && closed.has(group.key)) {
-      fail(`persisted gather '${beeId}' has an open and closed group for key '${group.key}'`);
+    if (group.key === undefined) {
+      fail(`persisted gather '${beeId}' has a group without a key; the config groups by key`);
     }
   }
 }

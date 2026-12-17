@@ -42,6 +42,8 @@ test('one spread clone feeds two gathers and each assembles its own package', as
   assert.deepEqual(snapshot.nodes['right']?.lastOutput, {
     t: [{ message: 'seed', meta: { score: 9 } }],
   });
+  assert.equal(snapshot.nodes['left']?.gather?.groups.length, 0);
+  assert.equal(Object.hasOwn(snapshot.nodes['left']?.gather ?? {}, 'tombstones'), false);
   assert.equal(calls.length, 0, 'a gather consumes the copy without a forager run');
   assert.equal(snapshot.rest, true);
 });

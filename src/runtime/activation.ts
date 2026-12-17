@@ -204,8 +204,9 @@ function finishActivation(
 
 /**
  * Filters the raw reply, checks the declared writes, merges the remainder and
- * applies the result's independent drop list. The last output is the filtered
- * reply (not the merged value): it is the Bee's own output, memory-only.
+ * applies the result's independent drop list. The last output is the full
+ * resulting Value after filter, merge and drop, including inherited fields;
+ * it is the Bee's own output, memory-only.
  */
 function applyReply(
   ctx: EngineContext,
@@ -227,7 +228,7 @@ function applyReply(
     logDropMissing(ctx.log, node, [path]);
   });
   pheromone.value = applied.value;
-  state.lastOutput = cloneJson(filtered.value);
+  state.lastOutput = cloneJson(applied.value);
 }
 
 /** Hands one completed native result to the host after the field was released. */

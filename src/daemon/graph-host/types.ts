@@ -133,8 +133,9 @@ export interface LiveHiveNodeStatus {
   readonly active: boolean;
   readonly hovered: boolean;
   /**
-   * Gather records: open assemble groups plus closed tombstones; a batch
-   * accumulator counts as one record while it holds input.
+   * Gather records: incomplete assemble packets (multiple open packets for
+   * the same key count separately); a batch accumulator counts as one record
+   * while it holds input.
    */
   readonly gathers: number;
 }
@@ -263,5 +264,4 @@ export interface LiveGraph {
   /** True for a dispatch graph; it is never persisted or listed as a LiveHive. */
   readonly ephemeral: boolean;
 }
-
 

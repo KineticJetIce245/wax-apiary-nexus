@@ -10,7 +10,6 @@ import {
   PheromoneRuntime,
   createMemoryLog,
   type CompositionDefinition,
-  type GatherStateSnapshot,
   type PersistedField,
 } from '../src/runtime/index.js';
 import { HoneyStore } from '../src/storage/honey.js';
@@ -112,8 +111,8 @@ function expectMalformedGather(id: string, gather: unknown, error: RegExp): void
   );
 }
 
-/** Opens one group and closes another on the same keyed gather. */
-async function keyedState(definition: CompositionDefinition) {
+/** Completes one keyed packet on 'closed' and leaves one open packet on 'open'. */
+async function packetState(definition: CompositionDefinition) {
   const log = createMemoryLog();
   const runtime = runtimeOf(definition, recorder().executor, { now: () => NOW, onLog: log.sink });
   await runtime.admit('gather', { role: 'a', topic: 'closed', message: 'a-closed' });
@@ -124,16 +123,19 @@ async function keyedState(definition: CompositionDefinition) {
   return { runtime, log };
 }
 
-test('field.json v2 roundtrips an open assemble group and a closed tombstone', async () => {
+test('field.json v2 roundtrips an open assemble packet and writes no tombstones', async () => {
   const definition = assembleDefinition();
-  const { runtime } = await keyedState(definition);
+  const { runtime } = await packetState(definition);
   const saved = runtime.exportField();
   const savedGather = saved.nodes['gather']?.gather;
   assert.equal(savedGather?.strategy, 'assemble');
   assert.equal(savedGather?.groups.length, 1);
-  assert.deepEqual(savedGather?.groups[0]?.entries, { a: ['a-open'], b: [] });
-  assert.equal(savedGather?.tombstones.length, 1);
-  assert.equal(savedGather?.tombstones[0]?.key, 'closed');
+  assert.deepEqual(savedGather?.groups[0], {
+    key: 'open',
+    entries: { a: ['a-open'], b: [] },
+  });
+  assert.equal(Object.hasOwn(savedGather ?? {}, 'tombstones'), false);
+  assert.equal(JSON.stringify(saved).includes('tombstones'), false);
   assert.equal(JSON.stringify(saved).includes('lastOutput'), false);
 
   const store = HoneyStore.forComposition(tempRoot(), 'apiary', 'gather-persist');
@@ -152,7 +154,7 @@ test('field.json v2 roundtrips an open assemble group and a closed tombstone', a
   assert.equal(snapshot.rest, false);
   assert.deepEqual(snapshot.nodes['gather']?.gather, savedGather);
 
-  // The restored open group continues waiting for its missing type.
+  // The restored open packet continues waiting for its missing type.
   await restored.runtime.admit('gather', { role: 'b', topic: 'open', message: 'b-open' });
   await restored.runtime.settle();
   assert.deepEqual(restored.runtime.snapshot().nodes['gather']?.lastOutput, {
@@ -161,10 +163,15 @@ test('field.json v2 roundtrips an open assemble group and a closed tombstone', a
   });
   assert.equal(restored.runtime.snapshot().rest, true);
 
-  // The restored tombstone still closes its key.
-  await restored.runtime.admit('gather', { role: 'a', topic: 'closed', message: 'late' });
+  // The previously completed key has no tombstone and may open new work.
+  await restored.runtime.admit('gather', { role: 'a', topic: 'closed', message: 'late-a' });
+  await restored.runtime.admit('gather', { role: 'b', topic: 'closed', message: 'late-b' });
   await restored.runtime.settle();
-  assert.equal(failureMessages(log.entries, 'gather')[0], 'gather-input');
+  assert.deepEqual(restored.runtime.snapshot().nodes['gather']?.lastOutput, {
+    a: ['late-a'],
+    b: ['late-b'],
+  });
+  assert.deepEqual(failureMessages(log.entries, 'gather'), []);
 });
 
 test('restore resumes accumulated batch queues and a later signal flushes them', async () => {
@@ -176,6 +183,7 @@ test('restore resumes accumulated batch queues and a later signal flushes them',
   const saved = runtime.exportField();
   assert.deepEqual(saved.nodes['gather']?.gather?.batch, { t: ['one', 'two'] });
   assert.equal(saved.rest, false);
+  assert.equal(JSON.stringify(saved).includes('tombstones'), false);
 
   const store = HoneyStore.forComposition(tempRoot(), 'apiary', 'gather-batch-persist');
   store.save(saved);
@@ -200,99 +208,15 @@ test('restore resumes accumulated batch queues and a later signal flushes them',
   assert.equal(restored.runtime.exportField().nodes['gather']?.gather, undefined);
 });
 
-test('restore prunes tombstones past retention but keeps a recent key closed', async () => {
-  const definition = assembleDefinition('gather-prune');
-  const old = new Date(NOW - 3_600_001).toISOString();
-  const recent = new Date(NOW - 1_000).toISOString();
-  const field = fieldOf(definition, {
-    gather: {
-      strategy: 'assemble',
-      groups: [],
-      tombstones: [
-        { key: 'old', closedAt: old },
-        { key: 'recent', closedAt: recent },
-      ],
-    },
-  });
-
-  const log = createMemoryLog();
-  const restored = PheromoneRuntime.restore(definition, field, {
-    executeForager: recorder().executor,
-    now: () => NOW,
-    onLog: log.sink,
-  });
-  const tombstones = restored.runtime.snapshot().nodes['gather']?.gather?.tombstones ?? [];
-  assert.deepEqual(tombstones.map((tombstone) => tombstone.key), ['recent']);
-
-  await restored.runtime.admit('gather', { role: 'a', topic: 'old', message: 'a' });
-  await restored.runtime.settle();
-  assert.deepEqual(failureMessages(log.entries, 'gather'), []);
-  assert.equal(restored.runtime.snapshot().nodes['gather']?.gather?.groups.length, 1);
-
-  await restored.runtime.admit('gather', { role: 'a', topic: 'recent', message: 'late' });
-  await restored.runtime.settle();
-  assert.equal(failureMessages(log.entries, 'gather')[0], 'gather-input');
-});
-
-test('restore fails closed when the saved gather state contradicts its config', () => {
-  const definition = assembleDefinition('gather-contradiction');
-  const cases: readonly { readonly label: string; readonly state: unknown; readonly error: RegExp }[] = [
-    {
-      label: 'unknown type',
-      state: { strategy: 'assemble', groups: [{ entries: { x: ['v'] } }], tombstones: [] },
-      error: /expected one queue per declared type/,
-    },
-    {
-      label: 'strategy mismatch',
-      state: { strategy: 'batch', groups: [], tombstones: [], batch: { a: [], b: [] } },
-      error: /does not match its config/,
-    },
-    {
-      label: 'complete group',
-      state: {
-        strategy: 'assemble',
-        groups: [{ key: 'k', entries: { a: ['x'], b: ['y'] } }],
-        tombstones: [],
-      },
-      error: /never persisted/,
-    },
-    {
-      label: 'missing group key',
-      state: { strategy: 'assemble', groups: [{ entries: { a: [], b: [] } }], tombstones: [] },
-      error: /missing or duplicate group key/,
-    },
-    {
-      label: 'type beyond count',
-      state: {
-        strategy: 'assemble',
-        groups: [{ key: 'k', entries: { a: ['x', 'y'], b: [] } }],
-        tombstones: [],
-      },
-      error: /2 entries exceed count 1/,
-    },
+test('legacy v2 field.json tombstones load shape-tolerantly, are ignored and not re-exported', async () => {
+  const definition = assembleDefinition('gather-legacy-tombstones');
+  const store = HoneyStore.forComposition(tempRoot(), 'apiary', 'gather-legacy-tombstones');
+  const legacyTombstones = [
+    { key: 'closed', closedAt: new Date(NOW).toISOString() },
+    { arbitrary: ['shape', 1, null] },
+    'not-an-object',
   ];
-  for (const entry of cases) {
-    const field = fieldOf(definition, { gather: entry.state as GatherStateSnapshot });
-    expectRestoreError(definition, field, entry.error, entry.label);
-  }
-});
-
-test('restore fails closed when open groups exceed the per-type queue total', () => {
-  const definition = fastDefinition('gather-restore-total', {
-    gather: {
-      kind: 'gather',
-      config: {
-        strategy: 'assemble',
-        groupBy: 'topic',
-        assembleQueueMax: 1,
-        types: {
-          a: { match: { path: 'role', equals: 'a' }, count: 2, reads: ['message'] },
-          b: { match: { path: 'role', equals: 'b' }, count: 1, reads: ['message'] },
-        },
-      },
-    },
-  });
-  const field: PersistedField = {
+  writeField(store, {
     schemaVersion: 2,
     compositionId: definition.id,
     graphRevision: definition.graphRevision,
@@ -301,16 +225,265 @@ test('restore fails closed when open groups exceed the per-type queue total', ()
       gather: {
         gather: {
           strategy: 'assemble',
-          groups: [
-            { key: 'k1', entries: { a: ['x'], b: [] } },
-            { key: 'k2', entries: { a: ['y'], b: [] } },
-          ],
-          tombstones: [],
+          groups: [{ key: 'open', entries: { a: ['a-open'], b: [] } }],
+          tombstones: legacyTombstones,
         },
       },
     },
-  };
-  expectRestoreError(definition, field, /across open groups, over assembleQueueMax 1/);
+  });
+  const loaded = store.load();
+  assert.ok(loaded !== undefined);
+  assert.equal(Object.hasOwn(loaded.nodes['gather']?.gather ?? {}, 'tombstones'), false);
+
+  const log = createMemoryLog();
+  const restored = PheromoneRuntime.restore(definition, loaded, {
+    executeForager: recorder().executor,
+    now: () => NOW,
+    onLog: log.sink,
+  });
+  await restored.runtime.admit('gather', { role: 'b', topic: 'open', message: 'b-open' });
+  await restored.runtime.settle();
+  assert.deepEqual(restored.runtime.snapshot().nodes['gather']?.lastOutput, {
+    a: ['a-open'],
+    b: ['b-open'],
+  });
+  // Legacy tombstones do not close 'closed': the key may open new work.
+  await restored.runtime.admit('gather', { role: 'a', topic: 'closed', message: 'a-closed' });
+  await restored.runtime.admit('gather', { role: 'b', topic: 'closed', message: 'b-closed' });
+  await restored.runtime.settle();
+  assert.deepEqual(restored.runtime.snapshot().nodes['gather']?.lastOutput, {
+    a: ['a-closed'],
+    b: ['b-closed'],
+  });
+  assert.deepEqual(failureMessages(log.entries, 'gather'), []);
+  assert.equal(JSON.stringify(restored.runtime.exportField()).includes('tombstones'), false);
+});
+
+test('the retired tombstones field contents are ignored whatever their JSON shape', () => {
+  const definition = assembleDefinition();
+  const oddStore = HoneyStore.forComposition(tempRoot(), 'apiary', 'gather-legacy-odd');
+  writeField(oddStore, {
+    schemaVersion: 2,
+    compositionId: 'gather-legacy-odd',
+    graphRevision: definition.graphRevision,
+    rest: false,
+    nodes: {
+      gather: {
+        gather: { strategy: 'assemble', groups: [], tombstones: { legacy: true } },
+      },
+    },
+  });
+  const odd = oddStore.load();
+  assert.ok(odd !== undefined);
+  assert.equal(Object.hasOwn(odd.nodes['gather']?.gather ?? {}, 'tombstones'), false);
+});
+
+test('restore ignores legacy tombstones on batch state too', () => {
+  const definition = batchDefinition('gather-legacy-batch');
+  const store = HoneyStore.forComposition(tempRoot(), 'apiary', 'gather-legacy-batch');
+  writeField(store, {
+    schemaVersion: 2,
+    compositionId: definition.id,
+    graphRevision: definition.graphRevision,
+    rest: false,
+    nodes: {
+      gather: {
+        gather: {
+          strategy: 'batch',
+          groups: [],
+          tombstones: [],
+          batch: { t: ['one'] },
+        },
+      },
+    },
+  });
+  const loaded = store.load();
+  assert.ok(loaded !== undefined);
+  const gather = loaded.nodes['gather']?.gather;
+  assert.equal(Object.hasOwn(gather ?? {}, 'tombstones'), false);
+  assert.deepEqual(gather?.batch, { t: ['one'] });
+});
+
+test('restore fails closed when the saved gather state contradicts its config', () => {
+  const definition = assembleDefinition('gather-contradiction');
+  const cases: readonly { readonly label: string; readonly state: unknown; readonly error: RegExp }[] = [
+    {
+      label: 'unknown type',
+      state: { strategy: 'assemble', groups: [{ entries: { x: ['v'] } }] },
+      error: /expected one queue per declared type/,
+    },
+    {
+      label: 'strategy mismatch',
+      state: { strategy: 'batch', groups: [], batch: { a: [], b: [] } },
+      error: /does not match its config/,
+    },
+    {
+      label: 'complete group',
+      state: {
+        strategy: 'assemble',
+        groups: [{ key: 'k', entries: { a: ['x'], b: ['y'] } }],
+      },
+      error: /never persisted/,
+    },
+    {
+      label: 'missing group key',
+      state: { strategy: 'assemble', groups: [{ entries: { a: [], b: [] } }] },
+      error: /without a key/,
+    },
+    {
+      label: 'type beyond count',
+      state: {
+        strategy: 'assemble',
+        groups: [{ key: 'k', entries: { a: ['x', 'y'], b: [] } }],
+      },
+      error: /2 entries exceed count 1/,
+    },
+  ];
+  for (const entry of cases) {
+    const field = fieldOf(definition, { gather: entry.state });
+    expectRestoreError(definition, field, entry.error, entry.label);
+  }
+});
+
+function restorePacketsDefinition(): CompositionDefinition {
+  return fastDefinition('gather-restore-packets', {
+    gather: {
+      kind: 'gather',
+      config: {
+        strategy: 'assemble',
+        groupBy: 'topic',
+        assembleQueueMax: 2,
+        types: {
+          a: { match: { path: 'role', equals: 'a' }, count: 1, reads: ['message'] },
+          b: { match: { path: 'role', equals: 'b' }, count: 1, reads: ['message'] },
+        },
+      },
+    },
+  });
+}
+
+test('restore bounds open assemble packets by assembleQueueMax', () => {
+  const definition = restorePacketsDefinition();
+  const over = fieldOf(definition, {
+    gather: {
+      strategy: 'assemble',
+      groups: [
+        { key: 'k1', entries: { a: ['x'], b: [] } },
+        { key: 'k2', entries: { a: ['y'], b: [] } },
+        { key: 'k3', entries: { a: ['z'], b: [] } },
+      ],
+    },
+  });
+  expectRestoreError(definition, over, /3 incomplete packets, over assembleQueueMax 2/);
+});
+
+test('restore accepts duplicate packet keys within the bound and completes FIFO', async () => {
+  const definition = restorePacketsDefinition();
+  const duplicate = fieldOf(definition, {
+    gather: {
+      strategy: 'assemble',
+      groups: [
+        { key: 'k1', entries: { a: ['x'], b: [] } },
+        { key: 'k1', entries: { a: ['y'], b: [] } },
+      ],
+    },
+  });
+  const restored = PheromoneRuntime.restore(definition, duplicate, {
+    executeForager: recorder().executor,
+    now: () => NOW,
+  });
+  let snapshot = restored.runtime.snapshot();
+  assert.equal(snapshot.rest, false);
+  assert.deepEqual(
+    snapshot.nodes['gather']?.gather?.groups.map((group) => group.key),
+    ['k1', 'k1'],
+  );
+
+  await restored.runtime.admit('gather', { role: 'b', topic: 'k1', message: 'b1' });
+  await restored.runtime.settle();
+  assert.deepEqual(restored.runtime.snapshot().nodes['gather']?.lastOutput, {
+    a: ['x'],
+    b: ['b1'],
+  });
+  snapshot = restored.runtime.snapshot();
+  assert.equal(snapshot.rest, false);
+  assert.deepEqual(snapshot.nodes['gather']?.gather?.groups, [
+    { key: 'k1', entries: { a: ['y'], b: [] } },
+  ]);
+
+  await restored.runtime.admit('gather', { role: 'b', topic: 'k1', message: 'b2' });
+  await restored.runtime.settle();
+  assert.deepEqual(restored.runtime.snapshot().nodes['gather']?.lastOutput, {
+    a: ['y'],
+    b: ['b2'],
+  });
+  assert.equal(restored.runtime.snapshot().rest, true);
+});
+
+test('restore accepts multiple unkeyed packets and rejects keys without groupBy', () => {
+  const unkeyed = fastDefinition('gather-restore-unkeyed', {
+    gather: {
+      kind: 'gather',
+      config: {
+        strategy: 'assemble',
+        assembleQueueMax: 3,
+        types: {
+          a: { match: { path: 'role', equals: 'a' }, count: 1, reads: ['message'] },
+          b: { match: { path: 'role', equals: 'b' }, count: 1, reads: ['message'] },
+        },
+      },
+    },
+  });
+  const multiple = fieldOf(unkeyed, {
+    gather: {
+      strategy: 'assemble',
+      groups: [
+        { entries: { a: ['x'], b: [] } },
+        { entries: { a: ['y'], b: [] } },
+      ],
+    },
+  });
+  const restored = PheromoneRuntime.restore(unkeyed, multiple, {
+    executeForager: recorder().executor,
+    now: () => NOW,
+  });
+  const snapshot = restored.runtime.snapshot();
+  assert.equal(snapshot.rest, false);
+  assert.equal(snapshot.nodes['gather']?.gather?.groups.length, 2);
+  assert.equal(snapshot.nodes['gather']?.gather?.groups[0]?.key, undefined);
+
+  const keyed = fieldOf(unkeyed, {
+    gather: {
+      strategy: 'assemble',
+      groups: [{ key: 'k', entries: { a: ['x'], b: [] } }],
+    },
+  });
+  expectRestoreError(unkeyed, keyed, /keyed groups but its config has no groupBy/);
+});
+
+test('restore keeps the batch per-type queue bound', () => {
+  const definition = fastDefinition('gather-restore-batch-max', {
+    gather: {
+      kind: 'gather',
+      config: {
+        strategy: 'batch',
+        batch: { signal: { path: 'secrete', equals: true } },
+        typeQueueMax: 1,
+        types: {
+          default: {},
+          t: { match: { path: 'role', equals: 't' }, reads: ['message'] },
+        },
+      },
+    },
+  });
+  const over = fieldOf(definition, {
+    gather: {
+      strategy: 'batch',
+      groups: [],
+      batch: { default: [{ message: 'a' }, { message: 'b' }], t: [] },
+    },
+  });
+  expectRestoreError(definition, over, /2 entries exceed typeQueueMax 1/);
 });
 
 test('restore fails closed for an active gather and for gather state on another kind', () => {
@@ -332,7 +505,7 @@ test('restore fails closed for an active gather and for gather state on another 
     compositionId: forager.id,
     graphRevision: forager.graphRevision,
     rest: false,
-    nodes: { start: { gather: { strategy: 'assemble', groups: [], tombstones: [] } } },
+    nodes: { start: { gather: { strategy: 'assemble', groups: [] } } },
   };
   expectRestoreError(forager, nonGather, /non-gather node/, 'gather on a forager');
 });
@@ -340,7 +513,7 @@ test('restore fails closed for an active gather and for gather state on another 
 test('field.json v2 rejects malformed gather state instead of dropping it', () => {
   expectMalformedGather(
     'gather-bad-extra',
-    { strategy: 'assemble', groups: [], tombstones: [], extra: true },
+    { strategy: 'assemble', groups: [], extra: true },
     /unknown field 'extra'/,
   );
   expectMalformedGather(
@@ -354,23 +527,23 @@ test('field.json v2 rejects malformed gather state instead of dropping it', () =
     /expected an entry array/,
   );
   expectMalformedGather(
-    'gather-bad-tombstone',
-    { strategy: 'assemble', groups: [], tombstones: [{ key: 'k', closedAt: 'not-a-time' }] },
-    /ISO timestamp/,
-  );
-  expectMalformedGather(
     'gather-bad-batch',
     { strategy: 'batch' },
     /expected a type -> entry-array object/,
   );
   expectMalformedGather(
     'gather-bad-truncated',
-    { strategy: 'assemble', groups: [] },
-    /expected an array of tombstones/,
+    { strategy: 'assemble' },
+    /expected an array of groups/,
+  );
+  expectMalformedGather(
+    'gather-bad-batch-groups',
+    { strategy: 'batch', groups: [{ entries: { t: [] } }], batch: { t: [] } },
+    /cannot carry groups/,
   );
 });
 
-test('snapshot exposes a frozen, independent gather view', async () => {
+test('snapshot exposes a frozen, independent gather view without tombstones', async () => {
   const definition = assembleDefinition('gather-snapshot');
   const runtime = runtimeOf(definition, recorder().executor, { now: () => NOW });
   await runtime.admit('gather', { role: 'a', topic: 'open', message: 'a' });
@@ -379,6 +552,7 @@ test('snapshot exposes a frozen, independent gather view', async () => {
   const snapshot = runtime.snapshot();
   const gather = snapshot.nodes['gather']?.gather;
   assert.ok(gather !== undefined);
+  assert.equal(Object.hasOwn(gather, 'tombstones'), false);
   assert.equal(Object.isFrozen(gather), true);
   assert.equal(Object.isFrozen(gather.groups), true);
   assert.equal(Object.isFrozen(gather.groups[0]?.entries), true);

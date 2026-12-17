@@ -3,14 +3,19 @@
  *
  * The field snapshot is durable state, so an unknown or malformed gather record
  * fails closed instead of being dropped: there is no migration and no silent
- * repair. The shape is cross-checked against the live gather config on restore
- * (`runtime/gather-restore.ts`); this module checks the JSON shape only.
+ * repair. Legacy v2 states may still carry the retired `tombstones` field; it is
+ * accepted and ignored without validating its contents (any JSON value), and
+ * new snapshots never emit it. The shape is cross-checked against the live
+ * gather config on restore (`runtime/gather-restore.ts`); this module checks the
+ * JSON shape only.
  */
 
 import { HoneyIncompatibleError } from '../runtime/errors.js';
 import { assertJsonValue } from '../runtime/json-value.js';
 import type { GatherStateSnapshot, JsonValue } from '../runtime/index.js';
 
+// `tombstones` is the retired legacy field. It stays allowed only so old v2
+// snapshots load; its contents are intentionally ignored (no validation).
 const ASSEMBLE_KEYS = ['strategy', 'groups', 'tombstones'] as const;
 const BATCH_KEYS = ['strategy', 'groups', 'tombstones', 'batch'] as const;
 
@@ -73,22 +78,15 @@ function parseAssemble(
   path: string,
 ): GatherStateSnapshot {
   assertExactKeys(input, ASSEMBLE_KEYS, path);
-  // Both lists are written by every M19e snapshot; a missing one is a truncated
-  // record that could silently reopen closed groups, so it fails closed.
   const groups = parseGroups(input['groups'], `${path}.groups`);
-  const tombstones = parseTombstones(input['tombstones'], `${path}.tombstones`);
-  return { strategy: 'assemble', groups, tombstones };
+  return { strategy: 'assemble', groups };
 }
 
 function parseBatch(input: Record<string, unknown>, path: string): GatherStateSnapshot {
   assertExactKeys(input, BATCH_KEYS, path);
   const groups = input['groups'] === undefined ? [] : parseGroups(input['groups'], `${path}.groups`);
-  const tombstones =
-    input['tombstones'] === undefined
-      ? []
-      : parseTombstones(input['tombstones'], `${path}.tombstones`);
-  if (groups.length > 0 || tombstones.length > 0) {
-    incompatible(`${path}: a batch gather cannot carry groups or tombstones`);
+  if (groups.length > 0) {
+    incompatible(`${path}: a batch gather cannot carry groups`);
   }
   if (!isRecord(input['batch'])) {
     incompatible(`${path}.batch: expected a type -> entry-array object`);
@@ -96,7 +94,6 @@ function parseBatch(input: Record<string, unknown>, path: string): GatherStateSn
   return {
     strategy: 'batch',
     groups: [],
-    tombstones: [],
     batch: parseQueues(input['batch'], `${path}.batch`),
   };
 }
@@ -121,28 +118,6 @@ function parseGroups(
       result.key = nonEmptyString(group['key'], `${groupPath}.key`);
     }
     return result;
-  });
-}
-
-function parseTombstones(
-  input: unknown,
-  path: string,
-): GatherStateSnapshot['tombstones'] {
-  if (!Array.isArray(input)) {
-    incompatible(`${path}: expected an array of tombstones`);
-  }
-  return input.map((tombstone, index) => {
-    const tombstonePath = `${path}[${String(index)}]`;
-    if (!isRecord(tombstone)) {
-      incompatible(`${tombstonePath}: expected a tombstone object`);
-    }
-    assertExactKeys(tombstone, ['key', 'closedAt'], tombstonePath);
-    const key = nonEmptyString(tombstone['key'], `${tombstonePath}.key`);
-    const closedAt = nonEmptyString(tombstone['closedAt'], `${tombstonePath}.closedAt`);
-    if (!Number.isFinite(Date.parse(closedAt))) {
-      incompatible(`${tombstonePath}.closedAt: expected an ISO timestamp`);
-    }
-    return { key, closedAt };
   });
 }
 

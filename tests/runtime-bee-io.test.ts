@@ -243,7 +243,7 @@ test('writes requires every declared path after filtering; null counts as presen
   const extraRuntime = runtimeWith(emptyWrites, extraRun.executor);
   await extraRuntime.admit('start', text('seed'));
   await extraRuntime.settle();
-  assert.deepEqual(extraRuntime.snapshot().nodes['start']?.lastOutput, { other: true });
+  assert.deepEqual(extraRuntime.snapshot().nodes['start']?.lastOutput, { message: 'seed', other: true });
 });
 
 test('writes is an assertion, not an allowlist: undeclared reply fields are merged', async () => {
@@ -549,5 +549,37 @@ test('forager filter and drop never leak into the produced lastOutput', async ()
   assert.deepEqual(runtime.snapshot().nodes['start']?.lastOutput, {
     message: 'ok',
     meta: {},
+  });
+});
+
+test('forager lastOutput is the full merged value with inherited fields and drops applied', async () => {
+  const definition = fastDefinition('output-merged', {
+    start: {
+      kind: 'forager',
+      config: { connection: 'c', prompt: 'p' },
+      writes: [],
+      filter: { deny: ['filteredOut'] },
+    },
+  });
+  const runtime = runtimeWith(
+    definition,
+    scripted(() => ({
+      value: { message: 'ok', filteredOut: 'secret', fresh: { added: true } },
+      drop: ['meta.debug', 'obsolete'],
+    })).executor,
+  );
+  await runtime.admit('start', {
+    message: 'seed',
+    meta: { keep: 1, debug: 'from-input' },
+    obsolete: 'remove-me',
+    inherited: { nested: [1, 2] },
+  });
+  await runtime.settle();
+
+  assert.deepEqual(runtime.snapshot().nodes['start']?.lastOutput, {
+    message: 'ok',
+    meta: { keep: 1 },
+    inherited: { nested: [1, 2] },
+    fresh: { added: true },
   });
 });

@@ -416,7 +416,7 @@ export function runnableForagerGraph(id: string, prompt = 'run {{message}}'): Co
 /**
  * A spread/gather graph that keeps the production 1000ms node pacing: the two
  * branch outputs are the same group key, so the gather completes one package
- * after the second branch activation and leaves its closed-group tombstone.
+ * after the second branch activation and leaves no open packet or tombstone.
  */
 export function pacedSpreadGatherDefinition(id: string): CompositionDefinition {
   return parseComposition({

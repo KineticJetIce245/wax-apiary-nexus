@@ -6,20 +6,25 @@
  * Ordinary entries project declared reads, filling missing paths from the
  * type's static `fallback`; a missing path without a fallback is a typed drop.
  *
- * `assemble` waits until every declared ordinary type reaches its count (or,
- * for a default-only config, the default slot reaches its count), then emits
- * one package `{ type: [entries] }` immediately. The pre-M20 group model
- * remains here: a keyed group rejects a further entry for a full type, and a
- * FIFO input joins the oldest group that still needs that type. M20b2 replaces
- * this model with bounded FIFO packets.
+ * `assemble` keeps an ordered FIFO list of incomplete packets (`groups`). Each
+ * incoming entry joins the oldest packet (matching the key when `groupBy` is
+ * configured, any packet otherwise) whose slot for its type still has room.
+ * If no packet has room, a new packet is appended with empty queues for every
+ * declared type; when `groups.length` is already at `assembleQueueMax`, the
+ * incoming input is a typed drop and existing packets are unchanged. Multiple
+ * open packets may share one key. A packet emits as soon as every ordinary
+ * type reaches its count (default is optional, and partial defaults are
+ * emitted as accumulated), or, for a default-only config, when the default
+ * slot reaches its count. Completing removes just that packet; other packets
+ * stay open and a completed key can be used again. No tombstones are kept.
  *
  * `batch` checks `batch.signal` first. A matching input is consumed as the flush
  * signal and one package is built from everything accumulated; otherwise the
  * input joins its type queue.
  *
- * Both strategies are field state: open groups/queues persist with the field and
- * a restored state continues waiting. A typed error drops only the incoming
- * input; the queues it did not enter are untouched.
+ * Both strategies are field state: incomplete packets and batch queues persist
+ * with the field and a restored state continues waiting. A typed error drops
+ * only the incoming input; the state it did not enter is untouched.
  */
 
 import type { EngineContext } from './engine-context.js';
@@ -32,7 +37,6 @@ import {
   gatherTypeCount,
   gatherTypeNames,
   isGatherGroupComplete,
-  pruneGatherTombstones,
 } from './gather-state.js';
 import { stateOf } from './queue.js';
 import { cloneJson, getPath, setReadPath } from './value-paths.js';
@@ -65,7 +69,6 @@ export function runGather(
   const gather =
     existing ?? createGatherState(node.config.strategy, gatherTypeNames(node.config.types));
   nodeState.gather = gather;
-  pruneGatherTombstones(gather, ctx.now());
   return node.config.strategy === 'batch'
     ? runBatch(ctx, node, node.config, nodeState, gather, pheromone.value)
     : runAssemble(ctx, node, node.config, nodeState, gather, pheromone.value);
@@ -82,27 +85,16 @@ function runAssemble(
   const label = `gather '${node.id}'`;
   const key =
     config.groupBy === undefined ? undefined : evaluateGroupKey(config.groupBy, value, label);
-  if (key !== undefined && gather.tombstones.some((tombstone) => tombstone.key === key)) {
-    throw new GatherInputError(`${label} group is closed`);
-  }
   const { name: typeName, type } = matchType(config.types, value, label);
   const entry = projectEntry(value, type, `${label} type '${typeName}'`);
-  // M20b2 replaces this pre-packet per-type check with the assembleQueueMax
-  // packet-queue bound; typeQueueMax no longer exists on assemble configs.
-  assertTypeQueueRoom(gather, config.assembleQueueMax, typeName, label);
-  const group = placeInGroup(
-    gather,
-    config.types,
-    typeName,
-    gatherTypeCount(type),
-    key,
-    label,
-  );
+  const group =
+    findPacketWithRoom(gather.groups, typeName, key, gatherTypeCount(type)) ??
+    openPacket(gather, config, key, typeName, label);
   requireTypeQueue(group, typeName, `${label} type '${typeName}'`).push(entry);
   if (!isGatherGroupComplete(group.entries, config.types)) {
     return 'queued';
   }
-  closeGroup(gather, group, ctx.now(), ctx.iso());
+  gather.groups = gather.groups.filter((entry) => entry !== group);
   deliverPackage(ctx, node, nodeState, buildPackage(config.types, group.entries));
   return 'assembled';
 }
@@ -212,75 +204,48 @@ function readWithFallback(
   throw new GatherInputError(`${label} is missing read path '${path}'`);
 }
 
+/** Finds the oldest packet matching the key whose slot for the type has room. */
+function findPacketWithRoom(
+  groups: readonly GatherGroup[],
+  typeName: string,
+  key: string | undefined,
+  capacity: number,
+): GatherGroup | undefined {
+  return groups.find(
+    (group) =>
+      (key === undefined || group.key === key) &&
+      typeQueueLength(group, typeName) < capacity,
+  );
+}
+
 /**
- * Temporary pre-M20b2 check: entries already held for one type across every
- * open group are compared against `assembleQueueMax`. M20b2 replaces it with
- * the packet-queue bound counting incomplete packets/groups.
+ * Appends a new incomplete packet unless the packet-queue bound is reached.
+ * The bound check happens before any mutation, so a rejected input leaves
+ * every existing packet intact.
  */
-function assertTypeQueueRoom(
+function openPacket(
   gather: GatherState,
-  queueMax: number,
+  config: AssembleGatherConfig,
+  key: string | undefined,
   typeName: string,
   label: string,
-): void {
-  let held = 0;
-  for (const group of gather.groups) {
-    held += typeQueueLength(group, typeName);
-  }
-  if (held >= queueMax) {
+): GatherGroup {
+  if (gather.groups.length >= config.assembleQueueMax) {
     throw new GatherInputError(
-      `${label} type '${typeName}' queue is full (limit ${String(queueMax)})`,
+      `${label} packet queue is full for type '${typeName}' ` +
+        `(limit ${String(config.assembleQueueMax)})`,
     );
   }
-}
-
-/**
- * Picks the group for one input with an exact per-type capacity: a keyed group
- * by key (a full type in it is a typed drop), otherwise the oldest FIFO group
- * that still needs the type, otherwise a new group. `count` is never exceeded,
- * so a completed package holds exactly `count` entries per type.
- */
-function placeInGroup(
-  gather: GatherState,
-  types: Readonly<Record<string, GatherTypeConfig>>,
-  typeName: string,
-  count: number,
-  key: string | undefined,
-  label: string,
-): GatherGroup {
-  if (key !== undefined) {
-    const existing = gather.groups.find((group) => group.key === key);
-    if (existing === undefined) {
-      return createAndPushGroup(gather, key, types);
-    }
-    if (typeQueueLength(existing, typeName) >= count) {
-      throw new GatherInputError(
-        `${label} keyed group has no room for type '${typeName}'`,
-      );
-    }
-    return existing;
-  }
-  const candidate = gather.groups.find(
-    (group) => typeQueueLength(group, typeName) < count,
-  );
-  return candidate ?? createAndPushGroup(gather, undefined, types);
-}
-
-function typeQueueLength(group: GatherGroup, typeName: string): number {
-  return group.entries[typeName]?.length ?? 0;
-}
-
-function createAndPushGroup(
-  gather: GatherState,
-  key: string | undefined,
-  types: Readonly<Record<string, GatherTypeConfig>>,
-): GatherGroup {
-  const group: GatherGroup = { entries: createTypeQueues(gatherTypeNames(types)) };
+  const group: GatherGroup = { entries: createTypeQueues(gatherTypeNames(config.types)) };
   if (key !== undefined) {
     group.key = key;
   }
   gather.groups.push(group);
   return group;
+}
+
+function typeQueueLength(group: GatherGroup, typeName: string): number {
+  return group.entries[typeName]?.length ?? 0;
 }
 
 function requireTypeQueue(group: GatherGroup, typeName: string, label: string): JsonValue[] {
@@ -289,20 +254,6 @@ function requireTypeQueue(group: GatherGroup, typeName: string, label: string): 
     throw new GatherInputError(`${label} has no queue for type '${typeName}'`);
   }
   return queue;
-}
-
-/** Closes one group: it leaves the open list, and a key becomes a tombstone. */
-function closeGroup(
-  gather: GatherState,
-  group: GatherGroup,
-  now: number,
-  closedAt: string,
-): void {
-  gather.groups = gather.groups.filter((entry) => entry !== group);
-  if (group.key !== undefined) {
-    gather.tombstones.push({ key: group.key, closedAt });
-  }
-  pruneGatherTombstones(gather, now);
 }
 
 /** One package: every declared type key maps to its accumulated entries. */

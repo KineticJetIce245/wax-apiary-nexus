@@ -383,12 +383,11 @@ timeoutMs?: positive integer, outputLimitBytes?: positive integer }`.
   errors. `forager` and `worker` can produce the `{ value, drop }` result
   envelope; a plain value is the common case.
 - **last output:** field-owned, memory-only, not persisted to Honey, released
-  on unload, overwritten by the next successful activation. Currently forager
-  and worker store the filtered reply, gather stores its package, user stores
-  the answered value; condition/counter/spread write none. **Planned (M20),
-  R11:** for write-back Bees, `lastOutput` stores the full merged Value after
-  write-back, including fields carried from input, rather than only the
-  filtered reply.
+  on unload, overwritten by the next successful activation. Forager and worker
+  store the full merged Value after filter, merge and drop (R11, implemented
+  M20b2), including fields inherited from input and excluding dropped paths;
+  gather stores its package; user stores the answered value; condition/counter/
+  spread write none.
 
 ## 5. Spread
 
@@ -427,13 +426,13 @@ Spread = {
 
 ### 6.1 Final rules
 
-**Status (M20b1):** the gather config schema and validation, reserved `default`
+**Status (M20b2):** the gather config schema and validation, reserved `default`
 type shapes, declaration-order first-hit matching, whole-Value `default`
 entries, per-ordinary-type `fallback` projection, assemble-only
-`assembleQueueMax` parsing/storage, batch-only `typeQueueMax`, and codec
-round-trip are implemented. Packet-queue runtime behavior for
-`assembleQueueMax` (R1), tombstone removal/restore tolerance, merged
-`lastOutput` and inspect counts remain **Planned (M20 B2)**.
+`assembleQueueMax` (default 256) and batch-only `typeQueueMax` (default 256),
+codec round-trip, bounded FIFO packet queues (R1), tombstone removal with
+shape-tolerant legacy restore, merged full `lastOutput` (R11) and R20 inspect
+counts are implemented.
 
 - Gather is one Bee with one input receptor; `pool` is not a separate strategy.
   `strategy` is `assemble` (default) or `batch`. Both keep internal state owned
@@ -479,18 +478,23 @@ round-trip are implemented. Packet-queue runtime behavior for
 
 `assemble` final:
 
-- **Planned (M20 B2) runtime behavior:** the internal accumulation structure is
-  a bounded FIFO queue of packets/groups.
-  For each key, when the current packet's slot for a type is full (`count`),
-  the next input of that type opens a new packet for the same key. Multiple
-  open packets for the same key may queue concurrently. No input is discarded
-  merely because that key's current packet slot is full.
-- **Config implemented (M20b1); bound behavior Planned (M20 B2):** assemble
-  has optional config `assembleQueueMax`, a positive integer defaulting to
-  **256** (rejected on batch). It counts incomplete packets/groups across all
-  keys for that gather. When the bound is reached, a new incoming input is
-  dropped/rejected with typed `GatherInputError` (`gather-input`), logged and
-  dropped, never silently ignored. This bound is separate from `typeQueueMax`.
+- **Implemented (M20b2), R1:** the internal accumulation structure is an
+  ordered FIFO list of incomplete packets/groups (`groups`). For each incoming
+  entry (ordinary type or `default`), the oldest packet matching its key (any
+  packet when the config has no `groupBy`) whose slot for that type still has
+  capacity is chosen; capacity is the ordinary type's `count`, or the
+  `default` slot's `count`. If no packet has room, a new packet is appended
+  with an empty queue for every declared type (and the key when keyed).
+  Multiple open packets for the same key may queue concurrently. No input is
+  discarded merely because a slot is full.
+- **Implemented (M20b2):** assemble has optional config `assembleQueueMax`, a
+  positive integer defaulting to **256** (rejected on batch). It is the maximum
+  number of incomplete packets/groups across all keys for that gather. If a
+  new packet would be required while `groups.length >= assembleQueueMax`, the
+  incoming input is rejected with typed `GatherInputError` (`gather-input`),
+  logged and dropped; existing packets are not mutated. Accepting an input into
+  an existing packet that still has room does not increase the packet count
+  and remains allowed at the bound. This bound is separate from `typeQueueMax`.
 - `typeQueueMax` is **not** used by assemble; it is batch-only and rejected on
   assemble configs (M20b1). There is no `count <= typeQueueMax` cross-check;
   that relation is obsolete (R6).
@@ -503,8 +507,10 @@ round-trip are implemented. Packet-queue runtime behavior for
   default slot reaches `default.count`. The emitted package contains every
   declared type key in declaration order; an empty default is `[]`. When the
   default slot is full, another default opens a new packet under R1.
-- A packet completes and emits `{ type: [entries], ... }` immediately. Rest is
-  blocked while any incomplete packet/group remains (R7, approved).
+- A packet completes and emits `{ type: [entries], ... }` immediately; it is
+  removed from `groups` while other open packets remain, and a completed key
+  may open new work later. Rest is blocked while any incomplete packet/group
+  remains (R7, implemented M20b2).
 
 `batch` final:
 
@@ -523,32 +529,34 @@ round-trip are implemented. Packet-queue runtime behavior for
 
 Common final rules:
 
-- Completed packets leave no tombstone and a key may open new work later.
-  **Approved final rule; Planned (M20 B2) implementation:** new `field.json`
-  snapshots never write `tombstones`. Persisted Honey stays `schemaVersion: 2`;
-  there is no schema version bump. Restore accepts legacy `tombstones` entries
-  inside persisted gather state without validating their contents and ignores
-  them, not reapplying them as closed keys. No other v2 schema change is
-  introduced by tombstone removal.
+- Completed packets leave no tombstone and a key may open new work later
+  (implemented M20b2). New `field.json` snapshots never write `tombstones`.
+  Persisted Honey stays `schemaVersion: 2`; there is no schema version bump.
+  Restore accepts legacy `tombstones` entries inside persisted gather state
+  without validating their contents (any JSON value) and ignores them, not
+  reapplying them as closed keys. No other v2 schema change is introduced by
+  tombstone removal.
 - Incomplete packets/groups and non-empty batch accumulation block Rest.
 - `inspect`/status `gathers` count: assemble counts incomplete
   packets/groups (multiple open packets for the same key count separately; no
   tombstones); batch counts `1` when any queue is non-empty, else `0` (R20,
-  approved; implementation **Planned (M20 B2)**).
+  implemented M20b2).
 - Gather packages are explicit outputs and write `lastOutput`; gather does not
   use ordinary merge/write-back or `writes`/`filter`.
 
-### 6.2 Current implementation notes (divergent)
+### 6.2 Current implementation notes
 
-Baseline origin `ac60d2d`; M20b1 added the gather config and matching layer:
+Baseline origin `ac60d2d`; M20b1 added the gather config and matching layer and
+M20b2 completed the runtime, persistence and status layer. Current behavior
+matches §6.1:
 
 - Config/validation (M20b1): non-empty `types`; reserved `default` (`{ count }`
   in assemble, `{}` in batch; no match/reads/fallback); assemble ordinary types
   require `match` and positive `count`; batch ordinary types require `match`
   and reject `count`; ordinary types accept optional `reads` (default `[]`) and
-  `fallback`; `assembleQueueMax` (default 256) is parsed/stored on assemble and
-  rejected on batch; `typeQueueMax` (default 256) is batch-only and rejected on
-  assemble. The codec round-trips all of these shapes.
+  `fallback`; `assembleQueueMax` (default 256) bounds incomplete packets on
+  assemble and is rejected on batch; `typeQueueMax` (default 256) is batch-only
+  and rejected on assemble. The codec round-trips all of these shapes.
 - Matching/projection (M20b1): ordinary types are scanned in declaration order
   and the first hit wins (no ambiguity error). Unmatched input goes to
   `default` as the whole Value cloned unchanged when declared, otherwise it is
@@ -557,19 +565,28 @@ Baseline origin `ac60d2d`; M20b1 added the gather config and matching layer:
   defined and otherwise drops with `GatherInputError`. Batch checks the signal
   first and accepts `default` as a whole-Value queue; package keys follow
   declaration order including `default`.
-- Assemble state still uses the pre-M20 single-group model (M20b2 replaces it):
-  one group per key (or one FIFO group), a keyed group with a full type slot
-  rejects the extra input instead of queueing a new packet, and the old
-  per-type entry check temporarily uses `assembleQueueMax` in place of a
-  bounded FIFO packet queue. Incomplete groups block Rest.
-- Tombstones remain: closed keyed assemble groups retain tombstones for at
-  most 64 records / 1 hour; inspecting counts open groups plus tombstones; a
-  keyed group tombstone rejects later inputs for that key. Honey restore
-  validates and restores tombstones (still v2). Merged-value `lastOutput`
-  (R11) and final gather status counts (R20) are not implemented yet.
-- Errors in matching, missing reads, full queue or closed group are
-  `GatherInputError` (`gather-input`), logged through the runtime log and the
-  incoming input is dropped.
+- Assemble runtime (M20b2): ordered FIFO packets; the oldest packet matching
+  the key (or any packet when unkeyed) with capacity for the entry's type is
+  used; a full slot opens a new packet subject to `assembleQueueMax`; needing
+  a new packet at the bound is a typed drop with existing packets unchanged.
+  Completion removes only the emitted packet and keeps other packets open.
+  `default` is optional with partial/empty arrays emitted, default-only is a
+  packetizer, and no tombstones are created. Any incomplete packet or
+  non-empty batch queue blocks Rest.
+- Persistence/restore (M20b2): new v2 snapshots omit `tombstones`; legacy v2
+  states with a `tombstones` field (any JSON contents) are accepted and
+  ignored. Restore accepts multiple/duplicate packet keys when grouped and
+  multiple unkeyed packets, enforces per-type slot caps and
+  `groups.length <= assembleQueueMax`, rejects completed packets, and keeps
+  batch `typeQueueMax` bounds.
+- Outputs/status (M20b2): forager/worker write full merged `lastOutput`
+  (inherited fields included, drops applied); gather packages and user answers
+  write their outputs; condition/counter/spread write none; inspect `gathers`
+  uses the R20 counts.
+- Errors in matching, missing reads, missing/empty group keys and queue/packet
+  bounds are typed errors (`GatherInputError`/`RuleExecutionError`), logged
+  through the runtime log and the incoming input is dropped; other state is
+  unchanged.
 
 ## 7. Field state, drains, pacing and queues
 
@@ -1044,25 +1061,30 @@ Current `field.json` schema v2:
 ```
 
 - Current gather snapshot for assemble: `{ strategy: "assemble", groups:
-  [{ key?, entries: {type: [entry...]} }], tombstones: [{ key, closedAt }] }`.
-  Batch: `{ strategy: "batch", groups: [], tombstones: [], batch: { type:
-  [entry...] } }`.
-- Honey v2 parse is strict: exact top-level/node/gather keys, unknown fields,
-  unknown hover kind, wrong types, bad timestamps fail closed as
-  `HoneyIncompatibleError` -> 409 `honey-incompatible`. Legacy schema 1/old
-  format is never migrated or deleted.
+  [{ key?, entries: {type: [entry...]} }] }` (FIFO incomplete packets;
+  multiple packets and duplicate keys allowed; no `tombstones` written).
+  Batch: `{ strategy: "batch", groups: [], batch: { type: [entry...] } }`
+  (no `tombstones` written).
+- Honey v2 parse is strict: exact top-level/node/gather keys (except the
+  retired gather `tombstones` tolerance below), unknown fields, unknown hover
+  kind, wrong types, bad timestamps fail closed as `HoneyIncompatibleError` ->
+  409 `honey-incompatible`. Legacy schema 1/old format is never migrated or
+  deleted.
 - Restore rejects mismatched `compositionId` or `graphRevision`, unknown nodes,
-  completed assemble groups, active gather, duplicate keyed groups, invalid
-  counts/queues/tombstones. User hover resumes; guard/timer hover is not
-  restored and never auto-allowed. Restored active waits for its own result
-  and is not replayed.
-- **Final tombstone rule (Planned M20 B2):** persisted Honey stays
+  completed assemble packets, active gather, keyed groups without a key when
+  `groupBy` is configured, keyed groups when no `groupBy` is configured,
+  per-type counts above a slot's `count`, `groups.length` over
+  `assembleQueueMax`, and batch queues over `typeQueueMax`. Multiple/duplicate
+  packet keys when grouped and multiple unkeyed packets are accepted. User
+  hover resumes; guard/timer hover is not restored and never auto-allowed.
+  Restored active waits for its own result and is not replayed.
+- **No tombstones (implemented M20b2):** persisted Honey stays
   `schemaVersion: 2`; no schema version bump occurs. New `field.json` writes
-  never emit `tombstones`. Restore accepts legacy `tombstones` entries inside
-  persisted gather state without validating their contents (shape-tolerant)
-  and ignores them; no other v2 schema change is introduced by tombstone
-  removal. Current snapshot/validate logic still emits and enforces
-  closed-group tombstones until the gather redesign lands.
+  never emit `tombstones`. Honey v2 parsing accepts legacy `tombstones` inside
+  persisted gather state (assemble or batch) without validating its contents
+  (any JSON value) and ignores it; unknown other gather fields are still
+  rejected. Restore never reapplies legacy tombstones as closed keys. No other
+  v2 schema change is introduced by tombstone removal.
 
 ### 12.4 Load, save, unload, lazy loading and migration
 
@@ -1142,12 +1164,9 @@ Until replaced:
    `default` type (M20b1) and only errors when no `default` exists. A missing
    read path is filled from the ordinary type's `fallback` when defined (R8,
    implemented M20b1) and only errors/drops without a matching fallback entry.
-   Remaining drop cases are full queues or full keyed slots (batch
-   `typeQueueMax`; assemble temporarily uses the old single-group model with
-   `assembleQueueMax` as a per-type entry check) and closed keyed
-   groups/tombstones. Final R1 queued-packet behavior and
-   persistence/tombstone removal remain Planned M20 B2 and will change several
-   of these cases.
+   Remaining drop cases are full batch queues (`typeQueueMax`) and a new
+   assemble packet required while `groups.length >= assembleQueueMax`
+   (M20b2); missing/empty group keys are typed rule errors.
 4. Code-block runtime throw/timeout/wrong result type or missing/empty group
    key is a typed rule error and input is dropped.
 5. No freeze, backpressure wait, retry or replay for these internal errors.
@@ -1191,8 +1210,8 @@ Until replaced:
 | Runtime `minIntervalMs` | `live.json` `runtime.minIntervalMs` positive integer, default 500 ms; optional per-Bee `minIntervalMs` override; no hard 1000 floor | Approved R12; implemented M20 A1/A3 |
 | Runtime `queueTtlMs` | Current 7 days (604800000 ms), only receptor waiting entries expire | Semantics R10 approved; default D3 TBD |
 | Gather `typeQueueMax` | 256; batch only (rejected on assemble) | Batch default D4 approved; implemented M20b1 |
-| Gather `assembleQueueMax` | Positive integer, default 256; assemble-only config; incomplete packets/groups across all keys for that gather; overflow typed `GatherInputError` log + drop | Config/validation/default parsed and stored M20b1; bound runtime behavior Planned M20 B2 |
-| Tombstones | Current 64 closed keyed groups / 1 h | Removed by approval D5; `schemaVersion` stays 2, writer emits none, legacy entries ignored; Planned M20 B2 |
+| Gather `assembleQueueMax` | Positive integer, default 256; assemble-only config; maximum incomplete packets/groups across all keys for that gather; existing room accepted at bound; needing a new packet at bound is typed `GatherInputError` log + drop with existing packets unchanged | Approved R1; implemented M20b2 |
+| Tombstones | Removed (D5); no writer or emitter; legacy v2 entries accepted and ignored on restore; `schemaVersion` stays 2 | Implemented M20b2 |
 | Receptor overflow | Current default `reject`; `block` default timeout 30 s, FIFO waiting | Current implementation; final defaults/order D6/D7 TBD |
 | Guard timeout | Option `guardTimeoutMs`, positive integer, default 120000 ms, max 2147483647 ms; waxd CLI `--guard-timeout-ms`; runtime sole deadline, broker fallback only | Default/semantics C3/H6 approved; CLI/config exposure implemented M20a3 |
 | Idle LiveHive TTL | 30 min with Honey configured, configurable; 0 = disabled; pending Guard blocks unload | Approved D9 |
@@ -1259,10 +1278,11 @@ not an optional cleanup:
   `default` entries, per-ordinary-type `fallback` map, assemble-only
   `assembleQueueMax` (default 256, parsed/stored), batch-only `typeQueueMax`
   (default 256), and codec round-trip.
-- [ ] Gather queue/persistence redesign (M20 B2): queued packets/groups bounded
-  by `assembleQueueMax` runtime behavior (overflow typed `GatherInputError`
-  log + drop), merged full `lastOutput`, inspect counts, `schemaVersion: 2`
-  without written tombstones and shape-tolerant legacy tombstone ignoring.
+- [x] Gather queue/persistence redesign (M20b2): bounded FIFO packets with
+  `assembleQueueMax` packet-count runtime behavior (overflow typed
+  `GatherInputError` log + drop), merged full `lastOutput`, R20 inspect counts,
+  `schemaVersion: 2` without written tombstones and shape-tolerant legacy
+  tombstone ignoring.
 - [ ] Forager prompt/read decoupling, projection, empty prompt sends nothing,
   no built-in reads.
 - [x] Worker cwd anywhere without project containment; configurable

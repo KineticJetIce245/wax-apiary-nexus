@@ -197,7 +197,7 @@ export interface AssembleGatherConfig {
   strategy: 'assemble';
   types: Readonly<Record<string, GatherTypeConfig>>;
   groupBy?: GroupKey;
-  /** Positive integer, default 256; bounds incomplete packets (M20b2 runtime). */
+  /** Positive integer, default 256; bounds incomplete packets. */
   assembleQueueMax: number;
 }
 
@@ -212,34 +212,27 @@ export interface BatchGatherConfig {
 
 export type GatherConfig = AssembleGatherConfig | BatchGatherConfig;
 
-/** One open assemble group: accumulated entries per declared type. */
+/** One open assemble packet: accumulated entries per declared type. */
 export interface GatherGroup {
-  /** The group key; absent for the FIFO group when the config has no groupBy. */
+  /** The group key; absent when the config has no groupBy. */
   key?: string;
   /** Entries in arrival order, at most the type's `count` per queue. */
   entries: Record<string, JsonValue[]>;
 }
 
-/** A closed keyed group; a later input for its key is a typed drop. */
-export interface GatherTombstone {
-  key: string;
-  closedAt: string;
-}
-
 /**
  * Assemble/batch state owned by one gather bee. `groups` is FIFO by open order
- * (one group without `groupBy`, one per key with it); `tombstones` records
- * closed keyed groups; `batch` holds the accumulated entries of strategy
- * `batch`. It is field state: snapshotted and persisted with the field.
+ * and holds every incomplete packet (multiple packets may share a key);
+ * `batch` holds the accumulated entries of strategy `batch`. It is field
+ * state: snapshotted and persisted with the field.
  */
 export interface GatherState {
   strategy: 'assemble' | 'batch';
   groups: GatherGroup[];
-  tombstones: GatherTombstone[];
   batch?: Record<string, JsonValue[]>;
 }
 
-/** Read-only view of one open assemble group. */
+/** Read-only view of one open assemble packet. */
 export interface GatherGroupView {
   readonly key?: string;
   readonly entries: Readonly<Record<string, readonly JsonValue[]>>;
@@ -249,7 +242,6 @@ export interface GatherGroupView {
 export interface GatherStateSnapshot {
   readonly strategy: 'assemble' | 'batch';
   readonly groups: readonly GatherGroupView[];
-  readonly tombstones: readonly GatherTombstone[];
   readonly batch?: Readonly<Record<string, readonly JsonValue[]>>;
 }
 
@@ -346,7 +338,7 @@ export interface NodeState {
   hover?: HoverSpec;
   /** The Pheromone parked behind `hover`; it is still part of the field. */
   hoverPheromone?: Pheromone;
-  /** Gather-only: open assemble groups, batch queues and closed-group tombstones. */
+  /** Gather-only: incomplete assemble packets and batch queues. */
   gather?: GatherState;
   state?: Record<string, unknown>;
   /**
@@ -365,7 +357,7 @@ export interface NodeStateSnapshot {
   hover?: HoverSpec;
   /** The Pheromone parked behind `hover`; field state, not persisted output. */
   hoverPheromone?: Pheromone;
-  /** Gather-only read-only state: open groups, batch queues, tombstones. */
+  /** Gather-only read-only state: incomplete packets and batch queues. */
   gather?: GatherStateSnapshot;
   lastActivatedAt?: string;
   state: Readonly<Record<string, unknown>>;

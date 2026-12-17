@@ -126,14 +126,21 @@ passing rerun.
 There is exactly one progress-code scheme: `M<n>` (for example `M8`), with
 sub-slice suffixes such as `M4c2c2`. Every new implementation slice, brief,
 test, commit message, and active document uses it. `Gxxx` is retired historical
-A-era numbering; `Stage n` and `B0-B6` are not progress codes. Do not introduce
-a new alphanumeric progress scheme.
+legacy-runtime-era numbering; `Stage n` and old layer-letter labels are not
+progress codes. Do not introduce a new alphanumeric progress scheme.
 
-There is exactly one version naming: `A` is the legacy single-composition
-runtime; `B` is the current coordination fabric. `B-core` is the implemented
-core scope of B, not a third version. `B-full` is not a version name; write
-"full B" when that scope is meant. Do not add a new version codename without
-owner approval.
+There is exactly one current architecture name: **Hive Coordination Fabric**
+(short form **Coordination Fabric**). When historical contrast is needed, call
+the earlier design the **legacy single-composition runtime**. Do not use
+layer-letter names for the architecture in active prose; source directory
+names such as `src/b/` are factual file references only. Do not add a new
+architecture name or version codename without owner approval.
+
+The canonical repository documents are `README.md` (short overview),
+`ARCHITECTURE.md` (high-level final design), `DESIGN-DETAILS.md` (exact rules,
+defaults, implementation status, current gaps, temporary behavior and open
+issues), `CONTRACT.md` (detailed public contract with status markers) and this
+engineering contract. Update them together when an owner decision changes.
 
 Active documents use the canonical names. Historical G/Stage material is
 removed from `../docs/`; do not recreate a docs archive, review folder, or brief

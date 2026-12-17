@@ -1,0 +1,1266 @@
+# WAX Apiary neXus — Design Details and Open Issues
+
+This document is the companion to [ARCHITECTURE.md](ARCHITECTURE.md). It holds
+the exact rules, defaults, limits, schemas, algorithms, file layouts, public
+field shapes, error tables, current implementation gaps and undecided design
+items. The high-level architecture states directions and ownership;
+[CONTRACT.md](CONTRACT.md) states the public contract with status markers.
+
+Status markers used below:
+
+- **Approved / implemented** — final owner-approved rule, and the current code
+  describes it. The code is the implementation baseline at HEAD `ac60d2d`
+  (2026-12-17).
+- **Planned (M20)** — owner-approved final rule that the current code does not
+  implement yet. Current behavior in the same area is temporary or divergent
+  and must not be presented as the final rule.
+- **Temporary** — an explicit placeholder or current workaround whose final
+  replacement is named but not yet implemented.
+- **TBD** — not decided. Current behavior is recorded only as implementation
+  state; do not infer a final rule from it.
+
+## 1. Core values and transport objects
+
+### 1.1 `Value`, `Pheromone`, queue entry
+
+**Approved / implemented.**
+
+- A `Value` is a free JSON object: a non-null, non-array object whose values are
+  JSON data. `message` is the universal text convention; `attachments` is the
+  file/attachment convention; every other field is arbitrary. There is no
+  `kind` tag and no `structured` wrapper. `kind` inside a Value is ordinary
+  data.
+- A `Pheromone` is exactly `{ value }`. It has no id, timestamp, run/wake/trace
+  identity, lineage, branch, cursor or registry entry.
+- A receptor queue entry is exactly `{ value, enqueuedAt }`. `enqueuedAt` is an
+  ISO timestamp owned by the entry, not by the Pheromone.
+- A normal beeline moves the same Pheromone object and merges write-back into
+  its value. Only `spread` (one to many values) and `gather` (many inputs to a
+  package value) change cardinality.
+- A value is plain data. No control-plane operation, public route or
+  persistence key may invent message identity.
+
+### 1.2 Attachments
+
+Final rule — **Planned (M20)**:
+
+- WAX's contract layer does not classify attachments as image/audio/file and
+  has no extension table. An attachment hint carries `{ path, mediaType? }`;
+  the adapter decides how to present it to its native harness, including
+  whether to use native inline image support. `mediaType` is a hint, not an
+  enum or an identity.
+- A malformed attachment entry is not silently discarded. It is normalized and
+  passed to the adapter with the widened shape
+  `{ path: string | null; mediaType?: string }`: a non-empty string `path`
+  stays as-is and every other value becomes `null`; a present `mediaType` is
+  coerced with `String(...)`, while a missing `mediaType` stays omitted.
+  Adapters own interpretation and delivery of the normalized hint.
+- Attachments are independent of prompt text. There is no synthetic
+  `"See attached input."` prompt dependency. An adapter must actually pass
+  attachments to the model (a path manifest, native file reference or another
+  adapter-chosen mechanism); the exact mechanism is adapter-local.
+  The final non-image manifest format is not fixed by this contract; it
+  remains adapter-owned.
+- The DSH adapter's 25 MiB inline-image limit is removed from WAX; WAX imposes
+  no such hard cap. Whether and how an adapter handles a large or unreadable
+  attachment remains adapter policy.
+
+Current implementation (not final):
+
+- Runtime/forager code classifies attachments using a `mediaType` prefix plus
+  filename extension tables. Malformed entries in a Value are silently ignored
+  on the forager path; user-answer validation rejects malformed entries.
+- Forager input still substitutes `"See attached input."` when the rendered
+  prompt is blank and attachments exist; `serializeValue` renders an
+  attachment-only Value as an empty string.
+- Codex and DSH/ACP adapters only deliver qualifying images (native image
+  blocks or local-image input). Non-image attachments are currently not
+  delivered at all: no text manifest is generated despite comments that mention
+  one. This is a known gap to fix under the approved attachment rule.
+- DSH still enforces a 25 MiB inline-image cap and silently skips an image over
+  that limit or unreadable at send time.
+
+## 2. Coordination documents and validation
+
+### 2.1 `live.json`
+
+**Approved / implemented** (with gather/Bee details changed by Planned items
+below).
+
+```text
+LiveHive = {
+  schemaVersion: 1,
+  liveId: string,
+  bees: { [beeId]: Bee },
+  beelines: { [beelineId]: Beeline },
+  bindings: { [beeId]: sessionId },
+  schedules?: Schedule[]
+}
+
+Bee = {
+  beeId: record key,
+  kind: "forager" | "worker" | "condition" | "spread" | "gather" | "user",
+  config: object,
+  reads?: dotPath[],
+  writes?: dotPath[],
+  fallback?: { [dotPath]: JsonValue },
+  filter?: { allow?: dotPath[], deny?: dotPath[] },
+  outgoing: beelineId[],
+  roleLabel?: string,
+  sessionMode?: "reuse" | "fresh_once" | "always_fresh"
+}
+
+Beeline = { fromBee: beeId, toBee: beeId, when?: "true" | "false" }
+```
+
+- `live.json` is the only persisted home of explicit topology and bindings.
+  There is no revision field, CAS or lease. The current schema is accepted
+  only; old shapes (`branches`, `required`, `combine`, etc.) are rejected, not
+  migrated.
+- Bees are a non-empty map keyed by bee id; beelines are a map keyed by
+  beeline id. `outgoing` and the beeline source set are two views of the same
+  edge set and must agree.
+- No bee may require a binding unless it is a `forager`; control bees have no
+  session binding.
+- A spread has no outgoing beelines; its targets live in `config.targets`.
+  Condition has exactly one `true` and one `false` outgoing beeline. Other
+  bees have at most one outgoing beeline. `when` is legal only on condition
+  beelines and only `true`/`false`.
+- There is no `counter` kind in `live.json`. The internal runtime supports a
+  `counter`, but the public codec rejects it; public loop safety uses
+  `condition` plus receptor overflow.
+- No `graphRevision` is stored in `live.json`. The runtime computes an internal
+  content revision for Honey compatibility checks only.
+- **Planned (M20 A1/A3) runtime configuration fields:** final `live.json` adds
+  an optional `runtime` object with `runtime.minIntervalMs` (default **500**)
+  and `runtime.queueMax` (default **1024**), plus optional per-Bee
+  `minIntervalMs` overriding the runtime pacing default. Values are positive
+  integers; no hard `>= 1000` pacing floor remains. Current code has neither
+  `runtime` nor per-Bee `minIntervalMs` in `live.json`.
+- **Top-level leniency:** unknown top-level fields in `live.json` and
+  `HiveTemplate` are tolerated (ignored and not preserved on rewrite). Nested
+  objects — bees, beelines, schedules, session params and config subobjects —
+  are strict and reject unknown fields. **Approved / implemented.**
+- **Honey v2 strictness:** any unknown field or unknown hover kind in Honey
+  fails closed. **Approved / implemented.**
+
+### 2.2 `HiveTemplate`
+
+**Current shape approved provisionally; exact public shape remains TBD (H13).**
+Keep the current code shape until the redesign.
+
+```text
+HiveTemplate = {
+  schemaVersion: 1,
+  templateId: string,
+  hive: { bees, beelines },
+  defaults: { [beeId]: { harness?, model?, reasoning? } },
+  schedules?: Schedule[]
+}
+```
+
+`defaults` is a required object keyed by bee id; each value may carry only
+`harness`, `model` and `reasoning`. Instantiating a template merges per-bee
+overrides over template defaults, writes a new `live.json` with empty explicit
+bindings, and loads it. A template is not a LiveHive and holds no field,
+session or binding.
+
+### 2.3 Schedule
+
+A `Schedule` is optional saved trigger state on a LiveHive, not a Bee kind. It
+produces no execution/output identity; at its due time it delivers to
+`targetBee`.
+
+Current shape (still in code):
+
+```text
+Schedule = { scheduleId: string, targetBee: beeId, at: string } // exactly one
+         | { scheduleId: string, targetBee: beeId, everyMs: positive integer }
+```
+
+- `at` is an ISO-8601 instant with `Z` or explicit offset; timezone-less time
+  is rejected. `everyMs >= 1000` applies through the runtime parser.
+- Current validation and runtime both restrict `targetBee` to
+  `forager`/`worker`/`user`.
+- **Planned (M20), C1:** any loaded Bee may be a schedule target, including
+  control bees (`gather`, `spread`, `condition`, `counter`, etc.). Remove the
+  task-only restriction in both schema/config validation and runtime trigger
+  validation.
+- Current delivery Value is the fixed placeholder `{ message: "" }`.
+- **TBD (H14):** schedule input becomes a Value template defined on the
+  schedule with time-related variables (for example current time and time
+  since the last activation/fire). Exact field shape, variable names,
+  semantics, first-fire missing values, rendering rules and persistence of
+  last-fire times are undecided. The current fixed empty message is a temporary
+  placeholder, not the final schedule input design.
+
+### 2.4 Paths, rules and parse-time validation
+
+**Approved / implemented (R22 retains existing parse-time checks).**
+
+- **Dot paths:** segments separated by `.`, each matching `[A-Za-z0-9_-]+`.
+  No JSONPath, no escaping, no empty segments. `__proto__`, `constructor` and
+  `prototype` are forbidden. Numeric indices (`0`, `1`, ...) are legal only for
+  reads; writes, filter paths and drop paths address arrays as whole values and
+  reject index segments.
+- **IDs:** runtime ids/edges/triggers match `^[a-z0-9][a-z0-9._-]{0,63}$`.
+  Public document string fields are non-empty, at most their published length,
+  and reject ASCII control characters. Live ids are at most 128 characters and
+  may not contain path separators, `.` or `..`; template ids are at most 128
+  safe filename characters (`^[A-Za-z0-9][A-Za-z0-9._-]*$`, not `.`/`..`). The
+  approved D19/D19b public limits are listed in §15.
+- **Declarative rule:** `{ path, equals }`, `{ path, oneOf: non-empty array }`,
+  `{ path, exists: true }` or `{ path, type }`, where `type` is one of
+  `string`, `number`, `boolean`, `object`, `array`, `null`. Exactly one operator
+  is required. Equality is deep JSON equality; missing path does not match.
+- **Code-block rule:** `{ code: non-empty string }`. Syntax is checked at parse
+  time as the body of `function (value, helpers)`. At run time it receives a
+  cloned `value` and frozen `helpers.getPath` only, in a fresh `node:vm`
+  context with a synchronous timeout of **100 ms**. `process`, `require` and
+  `console` are shadowed out. Configuration is trusted local code; `vm` is
+  best-effort isolation, not a security boundary. A matcher must return a
+  boolean; a group key must return a non-empty string. A runtime throw, timeout
+  or wrong result type is a typed rule error. The cloned value is pure:
+  mutating it never writes back (R18, approved).
+- **Accepted parse-time validations (R22):** unknown fields in strict objects,
+  rule syntax, code-rule syntax, positive integers where required, counter
+  `max` positive integer and `step` default `1` positive integer, schedule
+  `everyMs >= 1000`, ISO instant shape, duplicate paths/beelines, ID patterns,
+  live/template schema version, graph edge constraints, worker fields and
+  control config shapes.
+- **Counter (internal runtime):** `{ max: positive integer, step?: positive
+  integer, default 1 }`; each activation adds `step` to its stored count and
+  branches `done` once `count >= max`, else `continue`. Not expressible in
+  `live.json`.
+
+## 3. Bee kinds and configuration
+
+### 3.1 Built-in I/O defaults
+
+Current built-in `reads`/`writes`:
+
+| kind | reads | writes |
+| --- | --- | --- |
+| forager | `["message"]` | `["message"]` |
+| worker | `[]` | `["message"]` |
+| condition | `[]` | `[]` |
+| counter (internal) | `[]` | `[]` |
+| user | `[]` | `[]` |
+| spread | `[]` | `[]` |
+| gather | `[]` | `[]` |
+
+An instance may override `reads`/`writes`. **Planned (M20), R14:** remove the
+forager built-in `reads`; it no longer defaults to `["message"]` and no longer
+automatically sends `message`. A forager sends only what its prompt template
+defines; write `prompt: "{{message}}"` to reproduce the old behavior. Other
+kinds' defaults are unchanged.
+
+### 3.2 Forager
+
+Current config: `{ connection: non-empty string, prompt: non-empty string }`.
+`connection` is metadata used to infer a harness for fresh bindings when it is
+`codex` or `dsh`; the binding chooses the actual session. Current parser
+requires every `{{dot.path}}` placeholder in `prompt` to be declared in `reads`
+or a `fallback` key and rejects empty/malformed placeholders. Runtime currently
+throws if a placeholder path is absent.
+
+Final rules — **Planned (M20)** where current code differs:
+
+- Prompt template placeholders are arbitrary simple dot paths and need not be
+  declared in `reads` or `fallback` (R13). String values render verbatim;
+  `null` renders `"null"`; numbers and booleans use `String(...)`; objects and
+  arrays render as JSON (R14). A placeholder whose path is absent and has no
+  fallback renders as the empty string. A path explicitly declared in `reads`
+  that is absent and has no fallback still fails the mandatory read check before
+  rendering.
+- Declared `reads` are still mandatory input requirements; `fallback` supplies
+  static defaults for missing paths. Prompt access and read validation are
+  decoupled.
+- Remove the attachment-only `"See attached input."` prompt. `serializeValue`
+  projects a whole Value to text: a string `message` renders as itself;
+  otherwise JSON is used. An attachment-only Value is JSON preserving its
+  structure, not an empty string. Attachments are delivered separately by the
+  adapter (§1.2).
+- If the rendered prompt is empty (or whitespace only), the forager sends
+  nothing to the adapter and does not submit an execution.
+- Model reply becomes `{ message, attachments? }`; `message` is reply text and
+  returned attachments use normalized hint entries.
+
+Current prompt rendering (not final where it conflicts): `renderPrompt` uses
+the same value formatting for present values but throws on an absent path;
+`serializeValue` returns empty string for an attachment-only object. The
+synthetic prompt sentence is still emitted.
+
+### 3.3 Worker
+
+Current config: `{ command: non-empty string, args?: string[], cwd?: string,
+timeoutMs?: positive integer }`. `command` and each arg reject NUL. Current
+defaults: `args: []`, `cwd: "."`, `timeoutMs: 60000`. Spawning is argv-only
+with `shell: false`; the worker launches one program/script file and is not a
+shell-scripting surface.
+
+Current cwd rules (not final): `cwd` must be non-empty, reject NUL and `..`;
+it is resolved inside the registered project directory and checked lexically
+and via realpath against symlink escape; the project directory must exist.
+
+Final rules:
+
+- **Approved / implemented:** argv-only and `shell: false` are retained.
+  Defaults remain **60 s** timeout and **64 KiB per stream**, with stdout
+  `trimEnd()` becoming `{ message }` on success. A non-zero exit is a worker
+  failure. Timeout or output-cap violation kills the process tree; stderr is
+  never written into the Value.
+- **Planned (M20), R16:** remove the project-directory containment requirement.
+  `cwd` may point anywhere; the caller is responsible for path safety. The
+  precise relative-cwd base and remaining lexical checks are to be implemented
+  with this change; current `..` rejection is not the final statement.
+- **Planned (M20), R17:** both the timeout and per-stream output cap become
+  configurable: existing `worker.config.timeoutMs` and new
+  `worker.config.outputLimitBytes` (or equivalent final name). Defaults remain
+  60 s / 64 KiB. Exact validation beyond positive integer is TBD.
+- **Approved / implemented (D21b):** after killing, wait up to **5 s**
+  (`KILL_GRACE`) for close and up to **2 s** for `taskkill` on Windows.
+- Failure codes currently distinguish `cwd`, `spawn`, `timeout`,
+  `output-cap`, `exit`.
+
+### 3.4 Condition, counter and user
+
+- **Condition:** config `{ when: Rule }`. Resolves its declared reads, evaluates
+  `when` against the value, produces no new Value, and moves the same
+  Pheromone along the `true` or `false` beeline. Not an output-producing Bee.
+- **Counter (internal only):** see §2.4. Branches `continue`/`done`; persisted
+  count lives in field node state. Not expressible in `live.json`.
+- **User:** config `{ modality, prompt: non-empty string, choices? }`. Current
+  modalities: `text`, `message`, `choice`, `yes-no`, `image`, `file`.
+  `choice` requires a non-empty list of unique non-empty strings; `choices` is
+  rejected for other modalities.
+  - `text`/`message` require string `message`; `message` also accepts an
+    `attachments` array. `yes-no` requires boolean `boolean`. `choice` requires
+    string `choice` among the configured labels. `image` and `file` currently
+    require exactly one attachment and `image` currently performs attachment
+    classification.
+  - Answer mappings: `text`/`message` -> `message` plus `attachments` for
+    `message`; `choice` -> `choice`; `yes-no` -> `boolean`; attachments ->
+    `attachments: [{ path, mediaType? }]`. A JSON object answer is used as-is
+    when no modality restricts it.
+  - **Planned (M20):** remove attachment image/audio classification from the
+    user contract too. The public modality names `image` and `file` remain, but
+    each validates only that its answer attachment list is non-empty; both map
+    to the same `attachments` hints. They must not infer kind from media-type
+    prefix or extension.
+  - A user bee parks its Pheromone as a persisted hover with a random token
+    `hv_<uuid>`; answer updates the same Pheromone and continues. It writes a
+    last output equal to the answered value.
+
+## 4. Reads, writes, fallback, filter and write-back
+
+**Approved / implemented unless marked otherwise.**
+
+- **reads:** list of read-mode dot paths. A declared path missing from the
+  activation value is a `BeeIoError` (`missing-read`) unless a static
+  `fallback` entry supplies it. Fallback is applied to a copy for the
+  activation, never mutating the stored Pheromone value. Missing fallback keys
+  not listed in `reads` are also patched for prompt access.
+- **writes:** list of write-mode dot paths asserted against the filtered reply
+  after filtering and before merge. `null` counts as present; an empty list
+  requires nothing. Missing declared path is `missing-write`. It is an
+  assertion, not an allowlist.
+- **filter:** optional `{ allow?: path[], deny?: path[] }`, both lists use write
+  path rules. If `allow` is non-empty, only fields equal to or below an allow
+  path survive (ancestor objects retained only to carry allowed descendants;
+  empty ones removed). Then every field equal to or below a `deny` path is
+  removed; deny wins on overlap. Removed paths are logged as paths only, never
+  bodies. Filter runs before the writes check and before merge.
+- **write-back:** the whole filtered reply is deep-merged into the current
+  value: plain objects merge recursively; arrays, scalars and `null` replace.
+  The Pheromone keeps moving with the updated value.
+- **drop:** a result may carry an independent `drop` list of write-mode dot
+  paths applied after merge. A reply containing a field also named in `drop`
+  is a `drop-overlap` error (even if a filter would remove it first). Missing
+  drop paths are logged no-ops. Array indices in drop paths are configuration
+  errors. `forager` and `worker` can produce the `{ value, drop }` result
+  envelope; a plain value is the common case.
+- **last output:** field-owned, memory-only, not persisted to Honey, released
+  on unload, overwritten by the next successful activation. Currently forager
+  and worker store the filtered reply, gather stores its package, user stores
+  the answered value; condition/counter/spread write none. **Planned (M20),
+  R11:** for write-back Bees, `lastOutput` stores the full merged Value after
+  write-back, including fields carried from input, rather than only the
+  filtered reply.
+
+## 5. Spread
+
+Final config and behavior:
+
+```text
+Spread = {
+  strategy: "clone" | "cleave",
+  targets: BeelineTarget[] | { [beeId]: JsonValue } | { [beeId]: dotPath[] }
+}
+```
+
+- `clone` copies the whole value to each target. Targets may be an ordered
+  BeeId list or a BeeId-keyed map; map values are ignored for clone.
+- `cleave` is a BeeId-keyed map to dot-path arrays. A part contains only the
+  listed paths, nested by dot path; a missing source path is an error.
+- **Planned (M20), R23:** an empty target set is allowed and behaves like a
+  terminal Bee with no next target (emits nothing). Duplicate target BeeIds are
+  allowed (in an ordered list, copies are emitted once per list entry). Cleave
+  may map a target to an empty path array; that part is `{}`.
+- Missing target bee, missing cleave read path, or target/part mismatch is a
+  typed error and the whole emission is rejected before anything is sent;
+  partial emission only occurs from per-target capacity failure (§11).
+  Target existence and part alignment are the only pre-emission checks. A
+  spread has no last output, writes no value, keeps no tracking, cancellation
+  or rollback state, and never uses beelines.
+- **Temporary (R9):** if one target receptor is full, that copy is dropped and
+  logged while other copies continue. Final partial-failure policy is deferred
+  to error handling (§13).
+
+Current code still rejects empty targets, duplicate list targets and empty
+cleave path arrays; those rejections are removed by R23.
+
+## 6. Gather
+
+### 6.1 Final rules
+
+- Gather is one Bee with one input receptor; `pool` is not a separate strategy.
+  `strategy` is `assemble` (default) or `batch`. Both keep internal state owned
+  by the gather node, persisted in Honey.
+- `types` must be non-empty; each type name must be non-empty. Ordinary types
+  have a `match` rule. Matching scans declared ordinary types in order;
+  **first hit wins**, no ambiguity error. An input matching no ordinary type is
+  handled by the reserved catch-all type `default` if configured; otherwise it
+  is a typed error and dropped.
+- `default` is a reserved type name with no matcher, reads or fallback. It
+  catches unmatched input and stores the **whole Value** unchanged as its
+  entry. A type named `default` carrying `match` is invalid; `default` has no
+  `reads` or `fallback` in either strategy and may be the only declared type.
+- **Planned (M20):** the final per-strategy config for `default` is:
+  - in `assemble`, `{ "count": <positive integer> }` (required) is the
+    per-packet maximum number of optional `default` slots. If `assemble`
+    declares ordinary types, `default` is optional and a packet emits when all
+    ordinary types reach their counts; if `assemble` declares only `default`,
+    it is a pure packetizer and a packet emits when the default slot reaches
+    its configured `count`. Ordinary assemble types must have `match` and
+    positive `count` (plus optional `reads`/`fallback`).
+  - in `batch`, `default` config is `{}` only (no `count`, `reads`, `fallback`
+    or `groupBy`). Batch may declare only `default`, which is a pure
+    packager: non-signal inputs enter `default`; a signal emits
+    `{ default: [...] }`. Ordinary batch types require `match` and may have
+    `reads`/`fallback`, but have no `count`.
+- `reads` projection (R2, approved): omitted/empty reads produces `{}` for each
+  entry (R3); one read path produces its scalar value; multiple read paths
+  produce an object nested by dot path (`["message","meta.score"]` becomes
+  `{ message, meta: { score } }`). Missing declared read path is an error unless
+  the gather type supplies a fallback. `reads: []` (or omitted) still yields
+  `{}`.
+- **Planned (M20), R8:** each ordinary gather type has optional
+  `fallback: { "<dot path>": <JsonValue> }`, the same shape and path/value
+  validation as Bee-level `fallback`. A missing read path is filled in the
+  projected entry from that fallback value, including `null` as a present
+  value; without a fallback it remains a typed `GatherInputError` and the
+  incoming input is dropped. `default` entries are whole Values and never use
+  reads or fallback.
+
+`assemble` final:
+
+- The internal accumulation structure is a bounded FIFO queue of packets/groups.
+  For each key, when the current packet's slot for a type is full (`count`),
+  the next input of that type opens a new packet for the same key. Multiple
+  open packets for the same key may queue concurrently. No input is discarded
+  merely because that key's current packet slot is full.
+- **Planned (M20 B2) internal queue bound:** assemble has optional config
+  `assembleQueueMax`, a positive integer defaulting to **256**. It counts
+  incomplete packets/groups across all keys for that gather. When the bound is
+  reached, a new incoming input is dropped/rejected with typed
+  `GatherInputError` (`gather-input`), logged and dropped, never silently
+  ignored. This bound is separate from `typeQueueMax`.
+- `typeQueueMax` is **not** used by assemble. There is no `count <=
+  typeQueueMax` cross-check; that relation is obsolete (R6).
+- `default` in assemble is an optional slot with a configured maximum count
+  (required positive integer `default.count`, e.g. `{ "count": 1 }`), not a
+  minimum that must be met. A `default` arrival may create a packet; ordinary
+  types being present also starts/advances packets. With ordinary types, a
+  packet emits as soon as all ordinary types reach their counts, even when
+  `default` is empty or unfilled; with only `default`, a packet emits when its
+  default slot reaches `default.count`. The emitted package contains every
+  declared type key in declaration order; an empty default is `[]`. When the
+  default slot is full, another default opens a new packet under R1.
+- A packet completes and emits `{ type: [entries], ... }` immediately. Rest is
+  blocked while any incomplete packet/group remains (R7, approved).
+
+`batch` final:
+
+- `batch.signal` is checked before type matching. A matching input is consumed
+  as the flush signal, is not part of the package and produces one package from
+  everything accumulated; queues then reset. An empty flush still emits one
+  package containing every declared type as `[]` (R4, approved).
+- `default` in batch receives every unmatched input as a whole Value. Ordinary
+  types accumulate projected entries. A batch declaring only `default` is a
+  pure packager: every non-signal input enters `default`; a signal emits
+  `{ default: [...] }`; its `default` config is `{}` only.
+- `typeQueueMax` remains the per-type queue bound for batch, default **256**;
+  it includes the `default` queue under the same per-type bound.
+- Signal may arrive from any edge, trigger, schedule or answer to the gather;
+  there is no origin flag.
+
+Common final rules:
+
+- Completed packets leave no tombstone and a key may open new work later.
+  **Approved final rule; Planned (M20) implementation:** new `field.json`
+  snapshots never write `tombstones`. Persisted Honey stays `schemaVersion: 2`;
+  there is no schema version bump. Restore accepts legacy `tombstones` entries
+  inside persisted gather state without validating their contents and ignores
+  them, not reapplying them as closed keys. No other v2 schema change is
+  introduced by tombstone removal.
+- Incomplete packets/groups and non-empty batch accumulation block Rest.
+- `inspect`/status `gathers` count: assemble counts incomplete
+  packets/groups (multiple open packets for the same key count separately; no
+  tombstones); batch counts `1` when any queue is non-empty, else `0` (R20,
+  approved; implementation planned with the queue redesign).
+- Gather packages are explicit outputs and write `lastOutput`; gather does not
+  use ordinary merge/write-back or `writes`/`filter`.
+
+### 6.2 Current implementation notes (divergent)
+
+At HEAD `ac60d2d`:
+
+- `assemble` defaults to a single FIFO group or one keyed group; `count` is
+  positive and exact. A keyed group that already has `count` entries of a type
+  rejects the extra input. `typeQueueMax` bounds one type across all open
+  groups and defaults to 256. An input matching multiple types is an ambiguity
+  error. Empty/omitted `reads` already gives `{}`; multiple reads already nest
+  by dot path. Missing read path is a typed error and drop. No per-type
+  fallback, no reserved `default`, and no bounded packet queue.
+- `batch` rejects `count` and `groupBy`, requires `batch.signal`, checks signal
+  first, emits all declared types including empty arrays, and bounds each type
+  by `typeQueueMax` default 256. No `default` type; multiple matches are
+  ambiguous. Empty flush is already implemented.
+- Closed keyed assemble groups create tombstones retained for at most 64
+  records / 1 hour; inspecting counts open groups plus tombstones. A keyed group
+  tombstone rejects later inputs for that key. Rest already counts open groups
+  and non-empty batch queues. Honey restore validates and restores tombstones.
+- Errors in matching, missing reads, full queue or closed group are
+  `GatherInputError` (`gather-input`), logged through the runtime log and the
+  incoming input is dropped.
+
+## 7. Field state, drains, pacing and queues
+
+### 7.1 State and lifecycle
+
+**Approved / implemented.**
+
+- Field node state may hold: FIFO `receptor` entries, one `pending` pacing slot,
+  one `active` Pheromone, one `hover` spec, `hoverPheromone`, gather state,
+  `lastActivatedAt`, and kind-specific `state` (counter count). Field snapshot
+  adds per-node `lastOutput` in memory view, but durable Honey omits `lastOutput`.
+- Rest is true when no node has active, pending, receptor entries, hover or
+  gather state that blocks Rest. Rest is derived by the field after mutations,
+  not maintained by a host loop.
+- Each Bee owns a self-driven drain. Enqueue wakes the Bee; one active
+  activation per Bee; pending is the paced head of receptor, not a second
+  queue. Different Bees drain concurrently. Failed activation clears active,
+  logs and continues with the next receptor entry; never retries.
+- A terminal Bee moves its Pheromone to field outputs (last output) and no
+  further edge; output remains until overwritten/unload.
+- External `trigger` delivery may enter any loaded Bee as the entry Bee,
+  including control bees (they apply their own rules to the delivered Value).
+  `answer` is restricted to the Bee currently holding a user hover.
+- Current schedule target restriction to task bees is temporary and is
+  replaced by the any-Bee rule in §2.3 (**Planned M20, C1**).
+
+### 7.2 Pacing and receptor policies
+
+- **Current / temporary:** `minIntervalMs` defaults to **1000 ms** and the
+  parser rejects values below 1000 for both composition default and per-node
+  override. `live.json` cannot express per-node pacing; the internal runtime
+  default applies. Pacing is measured from `lastActivatedAt`; if the next
+  activation is early, the Bee schedules its own timer and ends the current
+  drain round.
+- **Planned (M20 A1/A3), R12:** default `minIntervalMs` becomes **500 ms**,
+  configured through `live.json` runtime default field `runtime.minIntervalMs`
+  and optional per-Bee `minIntervalMs` override (both positive integers), and
+  drops the hard floor of 1000. There is no separate pacing config-file key.
+- **queueMax:** receptor waiting-entry capacity, default **1024**
+  (approved D2). Active and pending do not count. `reject` refuses a new entry
+  with typed full error; `block` waits outside the state lock for capacity.
+  Current `queueMax` is an internal runtime default only, not expressible in
+  `live.json`. **Planned (M20 A1/A3):** expose it through the `live.json`
+  runtime default field `runtime.queueMax` (positive integer, default **1024**).
+- **queueTtlMs:** approved semantics (R10) are that it expires only receptor
+  waiting entries, measured from each entry's `enqueuedAt`; pending, active,
+  hovers and gather accumulations never expire. Default D3 is deferred to error
+  handling and is **TBD**; current code uses 604,800,000 ms (7 days) as an
+  internal runtime default. That current number is not final.
+- **Overflow policy defaults:** current default is `reject`; optional `block`
+  has a 30 s default timeout and FIFO waiter ordering, with `block` waiting
+  outside the field lock. Final default policy, block timeout and waiter
+  ordering D6/D7 are deferred to error handling and are **TBD**.
+- Public trigger/answer overflow responses currently are:
+  `429 bee-receptor-full` with `{liveId, beeId, pending, limit, policy}` and
+  `429 bee-receptor-block-timeout` with the same fields plus `waitedMs`.
+  Internal move/spread overflow follows §13 temporary policy.
+
+### 7.3 `settle` and host wait bound
+
+**Approved / implemented (R19, D10).**
+
+- `settle(maxWaitMs?)` is an observation, not an execution driver or budget. It
+  greedily loops: wait for currently running drains; when a bound is supplied,
+  also wait for pacing timers due within the shared wall-clock budget; repeat
+  for newly started drains/timers until quiet or budget expiry.
+- Without `maxWaitMs`, it waits for current drains but not future pacing timers.
+  Work started externally after it returns is not its concern. Expiry returns
+  without cancelling, dropping or replaying anything.
+- Host option `maxWaitMs` defaults to **30000 ms** and bounds host observation
+  for `settle`/save/dispatch. It is not an execution timeout. Explicit `unload`
+  snapshots immediately and does not wait for it. **Planned (M20 A1):** expose
+  the same setting as waxd CLI `--max-wait-ms` (default 30000); the host
+  option name `maxWaitMs` is fixed.
+
+## 8. Guards and approvals
+
+**Approved / implemented** except configuration exposure and later error-handling
+notes.
+
+- An approval request opens a guard hover with token `gd_<uuid>` and pending
+  metadata `{ requestId, executionId, summary, options, createdAt, liveId?,
+  beeId?, sessionId? }`.
+- Guard timeout default is **120000 ms** (120 s; C3/H6/D8), with fixed option
+  name `guardTimeoutMs` on waxd/ControlServer/Host/runtime and positive-integer
+  validation. **Planned (M20 A1):** expose it as waxd CLI
+  `--guard-timeout-ms <ms>` with default **120000**. Current internals already
+  accept `guardTimeoutMs` defaulting to 120000; waxd CLI does not yet expose
+  the flag.
+- The **runtime timeout is the sole effective guard deadline**. The control
+  broker's fallback timer has the same default only to protect against a missed
+  runtime notification; it must not become a second policy deadline. The
+  runtime expiry resolves `{ decision: "cancelled", expired: true }`; the
+  forager delegates to the normal execution cancel path with cancel reason
+  `approval-timeout`.
+- Guard later needs revisiting for error handling (owner note); current
+  timeout/cancel mapping is approved now.
+- Decision/expiry behavior (H5/H7):
+  - Unknown request id -> `404 not-found`.
+  - Decision for expired request -> `409 guard-expired`.
+  - Decision for already decided/cancelled request -> `409 conflict`.
+  - Shutdown cancels every pending request as `cancelled`, never allows.
+  - No handler or handler exception defaults to `reject_once` when offered,
+    otherwise `cancelled`; never automatic allow.
+- Forager execution error mapping (H7): cancelled with
+  `cancelReason = "approval-timeout"` -> `409 approval-timeout`; other cancelled
+  -> `409 execution-cancelled`; `failed` or `unknown` -> `500 internal`.
+- ACP owns its session's approval channel; there is no GUI hand-off,
+  pass-through or unowned approval. ACP sessions are automation-only. A future
+  send-message ingress is separate and cannot decide approvals.
+- Pending guard blocks idle unload; user hover does not (a user hover is
+  persisted and answerable after reload). A guard hover itself cannot be
+  restored after its native request is gone; it is not auto-allowed.
+- **TBD (H8):** uncertain native submit/close failures that preserve active
+  session association and mark `unknown`, and `stop()` marking running
+  executions `unknown`/preserving active, are deferred to error handling. They
+  are not approved final rules.
+
+## 9. Sessions, bindings and late results
+
+### 9.1 Session records and admission
+
+- Global `SessionRegistry` keyed by `sessionId`; record has harness, project
+  id/directory, optional model/reasoning and native conversation mapping.
+  Harness is decided by the session record when attached.
+- Multiple LiveHives may explicitly share a session. `SessionOwnership` is
+  reference-counted bookkeeping, not a mutex. Within one LiveHive duplicate
+  explicit binding of one session to multiple foragers is rejected.
+- At most one active execution per native session. DSH/ACP adapter owns one
+  in-memory per-session FIFO queue; WAX is low priority relative to direct
+  user use. Codex adapter has no queue and returns `409 session-busy` when a
+  second submission conflicts. Adapter pending work is memory-only and never
+  replayed after restart; no public queue id exists.
+- `Workspace.replace` waits **10 s** by default for a cancelled execution to
+  settle (existing behavior with owner constraint). Other session lifecycle
+  details are in the adapter/session modules.
+
+### 9.2 Session modes
+
+| public mode | final behavior | status |
+| --- | --- | --- |
+| explicit binding / `reuse` | Uses the named session; missing or mismatched binding is an ordinary binding error. | Approved / implemented |
+| `always_fresh` | Creates a new session for every Bee activation and stores no stable binding. | Approved / implemented (C4) |
+| ordinary fresh (no explicit binding, imported `always` or omitted mode) | Creates a new session per load; no mapping retained. | Approved / implemented (C4) |
+| `fresh_once` | Lazy creation on first activation/trigger; after first success becomes an ordinary explicitly bound forager. | **Planned (M20 C2), H1** |
+
+`fresh_once` final rules (H1/D20, Planned M20 C2):
+
+- Load does not create a session and does not write a mapping.
+- On the first activation/trigger, the host/repository lazily creates the
+  session. After the first successful trigger completion, it promotes the Bee
+  to an ordinary explicit binding by writing `bindings[nodeId] = sessionId`
+  into `live.json`. Once bound, `sessionMode` is no longer treated as special;
+  existing explicit-binding precedence rules apply. Subsequent reuse/mismatch
+  checks are the same as ordinary bindings (project/harness mismatch yields
+  ordinary binding errors such as wrong-project/wrong-harness, never silent
+  replacement).
+- The new flow no longer reads or writes `<daemonDir>/graph-bindings.json`.
+  The old file is left untouched on disk for a later owner decision.
+
+Current implementation (not final): `fresh_once` creates a session during load
+and records schema v2 `graph-bindings.json` (`{ schemaVersion: 2, bindings:
+{graphId: {nodeId: {sessionId, harness, projectId, projectDirectory,
+updatedAt}}}}`); v1 files are rejected not migrated; mismatching harness or
+project directory deletes/replaces the mapping and creates a new session;
+missing session also removes the mapping. Without a binding store the load is
+rejected rather than degrading.
+
+### 9.3 Busy checks, graph unload and late results
+
+Final approved direction (H2/H2b, Planned):
+
+- Remove busy-session checks from binding validation and graph load/instantiate,
+  and delete `allowBusySessions`. Busy is handled only when actually submitting
+  a prompt to the native session (Codex 409 `session-busy`; DSH FIFO queueing).
+- Graph loadedness and a forager waiting for a native receipt are decoupled.
+  Unloading/disposing a graph must not dispose or unsubscribe an in-flight
+  forager waiter. When the receipt arrives, the result attempts to return to
+  the graph (reloading its snapshot if unloaded); if it cannot be attributed to
+  a graph, it goes to the ownerless reply receiver planned under dispatch.
+- Redesign of late-result wait ownership and graph unload is pending. The
+  current mechanism that extends the whole old instantiated executor until all
+  pending executions finish is **not approved** as the final architecture.
+
+**TBD (H3/H4/H2b):** late-result retry schedule, conflict/overwrite policy when
+multiple outcomes target one node, exhaustion behavior, unload snapshot-failure
+behavior, and late-result reload semantics are not final. Current code (notes
+only): retry delays `[100, 250, 1000] ms`, outcomes kept in a per-node map that
+overwrites an earlier outcome for the same node, retry exhaustion leaves the
+outcome pending; failed unload snapshot keeps the graph loaded; successful
+unload detaches immediately and late outcomes attempt to reload the graph;
+`allowBusySessions: true` special-cases reload; old executor stays alive while
+pending. None of these are guaranteed final rules.
+
+### 9.4 Topology migration and in-place editing
+
+Owner vision (H11): topology edits should happen in place on a loaded graph
+without an unload. Current `migrate` (unload, write new `live.json`, load again;
+on failure restores previous `live` file but not a reloaded graph; restores
+Honey only when graph revision is unchanged) is **Temporary / TBD** until the
+in-place design is done. Do not treat its rollback scope as the final topology
+change contract.
+
+## 10. Dispatch and ephemeral graphs
+
+Final approved direction (C5/C5e, Planned):
+
+- Dispatch is redesigned around arbitrary nodes/graphs created on the fly, not
+  a hard-coded single-forager graph. Any appropriate Bee kind/configuration may
+  be dispatched.
+- Missing session choice is a typed business/binding error, not `TypeError` /
+  500. Examples of the desired typed messages:
+  `forager '<id>' has no session binding` and
+  `fresh binding needs an explicit harness`.
+- Ephemeral graphs are marked `ephemeral`; no new silent state is added.
+  - They must be unaddressable from every external surface: public trigger,
+    answer, inspect, output, list and CLI must not reach them even if an id is
+    known or inferred. Merely hiding a generated id is insufficient.
+  - Schedulers may target an ephemeral graph (for example a delayed trigger).
+  - Destruction condition: the graph is at Rest **and** has no future scheduled
+    delivery. If a future schedule remains, it stays alive until then.
+- Results with no owning caller use a dedicated ownerless reply receiver, also
+  usable by other ownerless result paths. Receiver design and integration are
+  deferred (`TBD`).
+- Dispatch still returns `202 { ok:true }`, never output or a run handle, and
+  never creates a persisted LiveHive, catalog entry, Honey file, `runId` or
+  `traceId`.
+
+Current implementation (not final): creates an ephemeral single-forager graph
+with internal bee id `bee`, prompt `{{message}}`; accepts either
+`sessionParams` or existing `sessionId` (conflict checks for existing); fresh
+needs a project; missing both throws `TypeError` -> 500; one-bee graph released
+through Rest observation with host wait bound; not persisted and hidden from
+list/catalog, but still an ordinary in-memory graph addressed by generated id.
+
+## 11. Public messages, API and CLI shapes
+
+### 11.1 Surface rules
+
+- One daemon, one `127.0.0.1` loopback HTTP endpoint, bearer token (32 random
+  bytes hex generated per start by default), one state root. Only
+  `127.0.0.1` accepted.
+- Public status projection hides internal engine identities: public status is
+  `{ rest, hovered, nodes, recovery?, residency }`; `graphId` and
+  `graphRevision` never appear. `nodes` includes per-node state and a `gathers`
+  count. Public outputs use `{ liveId, outputs: [{ nodeId, value }] }` sorted
+  by node id; output after unload is 404 and output is not run history.
+- **Temporary surface default (H9):** HTTP/CLI input packaging is not core
+  contract and must remain easy to replace/decouple. Current mapping:
+  - input string -> `{ message: string }`; object -> same object as Value
+    (not stringified; nested fields stay fields).
+  - trigger/answer allow empty string; dispatch rejects empty/whitespace string.
+  - any other root (array, number, boolean, null) is 400 `bad-request` for
+    HTTP input; invalid JSON root or invalid CLI JSON exits 2.
+  - CLI `--input-json` and `--input-file` are mutually exclusive and cannot mix
+    with `--input` (or positional dispatch input); dispatch has legacy string
+    precedence `--input` over positional. A future UI/ingress may replace these
+    rules.
+
+### 11.2 HTTP routes
+
+```text
+POST /lives
+  body: LiveHive | { live: LiveHive, project? }
+  ok:   { ok: true, liveId, status }
+
+POST /lives/load
+  body: { liveId, path?, live?, project? }   // path and live mutually exclusive
+  ok:   { ok: true, liveId, status }
+
+POST /lives/instantiate
+  body: { templateId, liveId, overrides?, project? }
+  ok:   { ok: true, liveId, status }
+
+POST /lives/trigger
+  body: { liveId, beeId, input }             // temp input mapping
+  ok:   202 { ok: true }
+
+POST /lives/answer
+  body: { liveId, beeId, input, token? }
+  ok:   202 { ok: true }
+
+POST /lives/save
+  body: { liveId } -> { ok: true, status }
+
+POST /lives/unload
+  body: { liveId } -> { ok: true, unloaded: true }
+
+POST /lives/migrate
+  body: { liveId, hive, project? }
+  ok:   { ok: true, liveId, status }
+
+GET /lives
+  ok: { ok: true, lives: [{ liveId, state, status?, catalog? }] }
+
+GET /lives/:id/inspect
+  ok: { ok: true, liveId, status?, outputs, catalog? }
+
+GET /lives/:id/output
+  ok: { ok: true, liveId, outputs }         // 404 if unloaded
+
+GET /templates
+  ok: { ok: true, templates }
+
+POST /templates
+  body: HiveTemplate | { template: HiveTemplate }
+  ok:   { ok: true, templateId }
+
+POST /dispatch
+  body: { input, sessionParams?, sessionId?, project? }
+  ok:   202 { ok: true }                    // current shape; C5 redesign planned
+
+GET /guards
+  ok: { ok: true, guards: [PendingGuardSummary] }
+
+POST /guard/decide
+  body: { requestId, decision: "allow_once" | "reject_once" | "cancelled" }
+  ok:   { ok: true, requestId, decision }
+
+GET /sessions
+  ok: { ok: true, sessions: [{ sessionId, harness, projectId, busy, bound }] }
+
+POST /sessions/close
+  body: { sessionId } -> { ok: true, closed: true }
+
+POST /sessions/sweep
+  body: {} -> { ok: true, report }
+
+GET /health
+  ok: { ok: true, harnesses, pid, startedAt }
+```
+
+- `project` shape is exactly `{ id: string, directory: string }`; max id 256,
+  directory path cap 4096. Session params exactly `{ harness?, model?, reasoning? }`.
+- `POST /lives`/`load`/`instantiate` on an already loaded id -> 409 conflict.
+  `save`/`unload` missing loaded id -> 404 not-found. `unload` while unsafe or
+  locked -> 409 conflict.
+- No run/wake/trace route, no per-request id, no queue-status route, no spread
+  route, no legacy graph/catalog/run routes, no aliases. `wax live migrate` is
+  an explicit structure change, not a Honey layout migration route.
+- `inspect` on an unloaded listed/cached live returns catalog identity and empty
+  outputs; on unknown id 404. `output` requires loaded.
+
+### 11.3 CLI
+
+```text
+waxd (--harness <codex|dsh> | --harnesses <codex,dsh>) [options]
+  options: --codex-exe <path> --dsh-root <path> --state-root <dir>
+           --apiary <id> --daemon-dir <dir> --port <n>
+           --session-ttl-ms <n> --session-sweep-interval-ms <n>
+
+wax live list|new <live.json>|load <liveId> [path]|instantiate <templateId> <liveId>|
+         save <liveId>|unload <liveId>|migrate <liveId> <live.json>|inspect <liveId>
+wax trigger <liveId> <beeId> [--input <text> | --input-json <json> | --input-file <path>]
+wax answer <liveId> <beeId> [--input <text> | --input-json <json> | --input-file <path>] [--token <hv_...>]
+wax template compose <template.json>|list
+wax dispatch [<input> | --input <text> | --input-json <json> | --input-file <path>]
+             [--harness <codex|dsh>] [--session <sessionId>]
+wax guard list|decide <requestId> --decision allow_once|reject_once|cancelled
+wax session list|close <sessionId>|sweep
+```
+
+- `wax live inspect <liveId> --json` prints raw inspect response. Delivery
+  commands report accepted only (`accepted` or `{ok:true}` with `--json`),
+  never outputs or ids.
+- **Planned (M20 A1) waxd options:** `--guard-timeout-ms <ms>` exposes the
+  `guardTimeoutMs` option (positive integer, default **120000**);
+  `--max-wait-ms <ms>` exposes host `maxWaitMs` (using the host option's
+  integer validation, default **30000**). Current waxd CLI does not yet list
+  these flags.
+- `--harness` filters/validates adapters, not a per-harness daemon selector.
+- Removed commands (`wax wake`, `wax live wake`, `wax queue`, `wax run`, `wax
+  daemon`, `wax status/log/honey/composition/mcp`, etc.) are usage errors exit
+  2 with no aliases.
+
+### 11.4 Error responses
+
+HTTP errors use `{ ok: false, code, error, ...metadata }`. Known mappings:
+
+| status | code | when / extra fields |
+| --- | --- | --- |
+| 400 | `bad-request` | invalid JSON/body/field/root, invalid live/template/params, invalid composition/bindings/project, invalid answer node |
+| 401 | `unauthorized` | missing/invalid bearer token |
+| 404 | `not-found` | unknown route/live/session/guard, output of unloaded live |
+| 405 | `method-not-allowed` | wrong method for route (allow header) |
+| 409 | `conflict` | already loaded, unsafe unload, hover not open/token mismatch, guard already settled, dispatch session param conflict, instantiate conflict |
+| 409 | `session-busy` | non-queue adapter cannot admit concurrent execution |
+| 409 | `approval-timeout` | execution cancelled with approval-timeout provenance |
+| 409 | `execution-cancelled` | other cancelled execution |
+| 409 | `guard-expired` | decision after guard expiry |
+| 409 | `honey-incompatible` | legacy/incompatible Honey snapshot; generic message, no absolute path |
+| 413 | `too-large` | request body over max bytes |
+| 415 | `unsupported-media-type` | POST without JSON content type |
+| 429 | `bee-receptor-full` | receptor full; `{liveId, beeId, pending, limit, policy}` |
+| 429 | `bee-receptor-block-timeout` | block timeout; same plus `waitedMs` |
+| 500 | `internal` | unknown/internal fault; message sanitized, no prompt/output/token |
+
+`DispatchSessionNotFoundError` maps 404; `DispatchConflictError` 409 conflict;
+unknown answer node/not-user 400; no hover/token mismatch 409 conflict. A
+legacy Honey error is returned without path. Forager failed/unknown -> 500
+`sanitized internal`, never a native message. Run ids never appear.
+
+## 12. Persistence, layout and state
+
+### 12.1 Current layout (baseline)
+
+```text
+<stateRoot>/                                  default ~/.wax
+  lives/<liveId>/live.json
+  templates/<templateId>.json
+  apiaries/<apiary>/compositions/<liveId>/honey/
+    field.json
+    scheduler.json
+
+<daemonDir>/                                  default ~/.wax/waxd
+  sessions.json                               ConversationStore records
+  live-catalog.json
+  graph-bindings.json                         legacy fresh_once schema v2 (untouched by planned flow)
+  token                                       secret bearer token file
+  server.json                                 discovery metadata
+  daemon.lock
+```
+
+- `HoneyStore` currently derives the `apiaries/<apiary>/compositions/<liveId>/
+  honey` path. Apiary and composition/live ids must be safe directory segments
+  (`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`).
+- `live.json` is the source of topology/explicit binding; `templates/` holds
+  saved templates. `live-catalog.json` is a durable identity/load-state index;
+  on daemon start phantom `loaded` entries from a previous process are cleared.
+- Current code reads/writes `graph-bindings.json` for `fresh_once`. Under the
+  planned M20 C2 flow it is no longer read or written and is left untouched on
+  disk for a later owner decision.
+- No `runs/` directory or run-record file exists. No log directory exists in
+  Honey. Last outputs are not persisted.
+
+### 12.2 Target Honey layout and migration
+
+**Planned (M20):** target snapshot location is
+`<stateRoot>/lives/<liveId>/honey/field.json` and `.../scheduler.json`, beside
+the LiveHive's `live.json`. Migration of existing
+`apiaries/<apiary>/compositions/.../honey` state, compatibility during
+transition, and removal of old directories are **TBD / open**. Do not silently
+move or delete old state; Scheduler bookkeeping and snapshots stay readable by
+the current code until a migration slice exists.
+
+### 12.3 Snapshot contents and strictness
+
+Current `field.json` schema v2:
+
+```text
+{
+  schemaVersion: 2,
+  compositionId: liveId,
+  graphRevision: <12-hex internal content hash>,
+  rest: boolean,
+  nodes: {
+    [beeId]: {
+      receptor?: [{ value, enqueuedAt }],
+      pending?: { value },
+      active?: { value },
+      hover?: { token, kind, compositionId, nodeId, expiresAt?, meta? },
+      hoverPheromone?: { value },
+      gather?: GatherSnapshot,
+      lastActivatedAt?: ISO timestamp,
+      state?: object
+    }
+  }
+}
+```
+
+- Current gather snapshot for assemble: `{ strategy: "assemble", groups:
+  [{ key?, entries: {type: [entry...]} }], tombstones: [{ key, closedAt }] }`.
+  Batch: `{ strategy: "batch", groups: [], tombstones: [], batch: { type:
+  [entry...] } }`.
+- Honey v2 parse is strict: exact top-level/node/gather keys, unknown fields,
+  unknown hover kind, wrong types, bad timestamps fail closed as
+  `HoneyIncompatibleError` -> 409 `honey-incompatible`. Legacy schema 1/old
+  format is never migrated or deleted.
+- Restore rejects mismatched `compositionId` or `graphRevision`, unknown nodes,
+  completed assemble groups, active gather, duplicate keyed groups, invalid
+  counts/queues/tombstones. User hover resumes; guard/timer hover is not
+  restored and never auto-allowed. Restored active waits for its own result
+  and is not replayed.
+- **Final tombstone rule (Planned M20):** persisted Honey stays
+  `schemaVersion: 2`; no schema version bump occurs. New `field.json` writes
+  never emit `tombstones`. Restore accepts legacy `tombstones` entries inside
+  persisted gather state without validating their contents (shape-tolerant)
+  and ignores them; no other v2 schema change is introduced by tombstone
+  removal. Current snapshot/validate logic still emits and enforces
+  closed-group tombstones until the gather redesign lands.
+
+### 12.4 Load, save, unload, lazy loading and migration
+
+- `load`: read `live.json` and Honey; memory becomes authoritative. Disk
+  changes while loaded are ignored until save/unload. If Honey is missing, an
+  empty field starts in current code only when explicit load is called.
+- **Lazy load final (H10, Planned M20):** on trigger/answer or late native
+  result, if only `live.json` exists, lazily load the LiveHive and start from
+  an empty field when no Honey snapshot exists. Honey is optional, not a lazy
+  load precondition. Current code requires `live.json` and Honey `field.json`
+  both exist before lazy loading; otherwise the live is not loaded for delivery
+  (typically not-found).
+- `save`: host settles current work up to `maxWaitMs`, snapshots field and
+  scheduler to Honey (if configured), then updates `live.json`; a failed flush
+  leaves memory intact. Does not persist last output or adapter queue.
+- `unload`: host snapshots Honey then releases runtime and stops schedulers; a
+  running native activation is detached and its late result follows the
+  late-result path; sessions remain. On successful host unload `live.json` is
+  updated. Current code keeps old executor alive for pending work (not final,
+  §9.3); failed snapshot behavior is TBD H4.
+- Idle unload: when no field mutation for `idleTtlMs`, host may snapshot and
+  release the runtime even with active/hover/open gather; pending guard blocks it.
+  TTL defaults: **30 min** when Honey is configured (D9, configurable);
+  otherwise 0 in current code. Inspect/output do not refresh TTL.
+- `migrate`: current unload/reload replacement described in §9.4, temporary.
+- `live.json`, `field.json`, `scheduler.json`, template files and binding store
+  are individually atomic (same-directory temp file, permission `0600` where
+  applicable, fsync, rename; best-effort directory fsync, skipped on Windows).
+  They are not a cross-file transaction; crash ordering/consistency is not
+  final (§13).
+- Scheduler state (`scheduler.json` schema 1) records per-trigger `at` fired /
+  `every` next due plus transient `unconfirmed` marker. Occurrence is marked
+  durable before callback; missed intervals coalesce instead of replaying a
+  burst; crash inside callback reports once without replay; callback failure
+  reports and stops. No final schedule-template semantics yet (H14).
+
+## 13. Error handling, temporary drop behavior and TBD list
+
+### 13.1 Final design: not defined
+
+The owner has not defined final error handling/extreme recovery. The following
+are explicitly deferred or **TBD**, not final guarantees:
+
+- Backpressure/freeze/resume, overload policy, default queue TTL (D3), default
+  receptor overflow policy and block timeout (D6), block waiter order (D7).
+- Process stop/restart under failure (SIGINT/SIGTERM/SIGKILL, uncaught
+  rejection/exception containment, logging/shutdown policy).
+- Power loss, disk corruption and multi-file consistency across `live.json`,
+  `field.json`, `scheduler.json`.
+- Native child exit/orphan handling and uncertain submit/stop outcomes (H8).
+- Field recovery when a restored active's native result is unreachable; no
+  automatic replay of side-effecting work.
+- Partial fan-out, gather timeout/abort for incomplete packets or batch, and
+  final target-full handling for internal move/spread (R9 is temporary).
+- Observability destinations/query surfaces beyond approved direction (§14).
+- Guard later changes for error handling; late-result retry/unload ownership
+  (H3/H4/H2b); topology in-place migration (H11).
+
+### 13.2 Temporary current policy: error + drop
+
+Until replaced:
+
+1. A failed activation clears active, logs a typed failure (when a log sink is
+   present), and drops that input. The same Bee continues with its next
+   receptor entry; other Bees/LiveHives continue. No replay of side-effecting
+   work.
+2. An internal move or spread emission to a full target receptor drops that
+   copy/item and logs it; no retry, no blocking, other spread copies still
+   emit. R9 is approved only as a temporary rule.
+3. Assemble/batch typed input errors (no/ambiguous match, missing read, full
+   type queue, closed key/tombstone) fail that input and drop it; group/batch
+   state otherwise remains. Final R1 queued packets and R8 fallback will
+   change several of these cases.
+4. Code-block runtime throw/timeout/wrong result type or missing/empty group
+   key is a typed rule error and input is dropped.
+5. No freeze, backpressure wait, retry or replay for these internal errors.
+6. `trigger`/`answer` receptor overflow is returned synchronously to the caller
+   (`reject` 429 or `block` wait/timeout), outside this internal drop path.
+7. Logs are emitted only when an `onLog` sink is supplied; the default `waxd`
+   composition does not supply one, so these records are currently discarded.
+8. A restored active whose native result belongs to a previous daemon process
+   cannot be completed by a new process; it stays active until a later
+   delivery or operator action. This is a temporary recovery limitation, not
+   final semantics.
+
+## 14. Observability
+
+- Current known gap (C7): the default `waxd` does not wire runtime `onLog`,
+  host cleanup/scheduler events `onEvent`, or a persistent request-log sink
+  (`logger` defaults to no-op). `inspect` and `output` are the observable
+  surfaces today; per-node `gathers` count exists. No log file is defined in
+  Honey. Runtime/host event metadata includes lifecycle/drop/failure types such
+  as `pheromone.rejected`, `node.failed`, `runtime.restored`,
+  `graph.cleanup-failed`, `graph.catalog-failed`, `scheduler.trigger-failed`,
+  `scheduler.unconfirmed`; many are discarded by default today.
+- Approved direction (C7, Planned M20c): wire runtime log callbacks, host
+  events and metadata-only request logger into the default daemon; add a log
+  file, drop/failed counters and a query surface. Exact locations, formats,
+  severity, retention, counters, and query endpoints/routes are **TBD**
+  pending that follow-up design.
+- Hard rule: logs/events never contain prompt, model output or token bodies.
+  They may carry node/edge ids, event/outcome, counts, error classes/codes and
+  non-body metadata. Explicit field outputs use explicit routes only. Request
+  logs contain method, sanitized path, status, duration and code/error class,
+  never body or token.
+
+## 15. Defaults, constants and limits
+
+### 15.1 Approved implementation and runtime defaults
+
+| Area | Default / rule | Status |
+| --- | --- | --- |
+| Runtime `queueMax` | Current 1024 internal only; final `live.json` `runtime.queueMax` default 1024 | Default approved D2; config Planned M20 A1/A3 |
+| Runtime `minIntervalMs` | Current 1000 ms, hard minimum 1000; final `live.json` `runtime.minIntervalMs` default 500 ms, optional per-Bee `minIntervalMs`, no hard 1000 floor | Current temporary; final R12 Planned M20 A1/A3 |
+| Runtime `queueTtlMs` | Current 7 days (604800000 ms), only receptor waiting entries expire | Semantics R10 approved; default D3 TBD |
+| Gather `typeQueueMax` | 256; batch only | Batch default D4 approved; assemble exclusion Planned M20/R5 |
+| Gather `assembleQueueMax` | Positive integer, default 256; incomplete packets/groups across all keys for that gather; overflow typed `GatherInputError` log + drop | Planned M20 B2 |
+| Tombstones | Current 64 closed keyed groups / 1 h | Removed by approval D5; `schemaVersion` stays 2, writer emits none, legacy entries ignored; Planned M20 |
+| Receptor overflow | Current default `reject`; `block` default timeout 30 s, FIFO waiting | Current implementation; final defaults/order D6/D7 TBD |
+| Guard timeout | Option `guardTimeoutMs`, default 120000 ms; waxd CLI `--guard-timeout-ms`; runtime sole deadline, broker fallback only | Default/semantics C3/H6 approved; CLI/config exposure Planned M20 A1 |
+| Idle LiveHive TTL | 30 min with Honey configured, configurable; 0 = disabled; pending Guard blocks unload | Approved D9 |
+| Host `maxWaitMs` | Default 30000 ms; waxd CLI `--max-wait-ms`; observation bound for settle/save/dispatch | Approved D10; CLI exposure Planned M20 A1 |
+| Waxd state root | `~/.wax` | Approved D11 |
+| Waxd daemon dir | `~/.wax/waxd` | Approved D11 |
+| Waxd apiary | `default` | Approved D11 |
+| Waxd session TTL / sweep | 2 h (7,200,000 ms) / 60 s | Approved D11 |
+| ControlServer max body | 1 MiB (1,048,576 bytes) | Approved D12 |
+| ControlServer session TTL / sweep | 0 (disabled) / 60 s | Approved D12 |
+| ControlServer graph sweep | 60 s | Approved D12 |
+| ControlClient timeout / response cap | 30 s / 2 MiB; max timeout 2,147,483,647 ms | Approved D13 |
+| Codex adapter timeouts | initialize 30 s, request 60 s, close-terminal 30 s, stop 5 s | Approved D14 |
+| DSH/ACP adapter timeouts | initialize 30 s, session ops 30 s, stop 5 s | Approved D15 |
+| Codex probe | timeout 15 s; minimum version 0.166.0, reject startup if lower | Approved D16 |
+| ConversationStore lock | wait up to 2 s; stale lock 30 s | Approved D17 |
+| DSH inline images | Current 25 MiB cap silently skips excess/unreadable | Cap removal D18 Planned M20 |
+| Worker default timeout | 60 s, `worker.config.timeoutMs` | Approved R17 |
+| Worker per-stream output cap | Current fixed 64 KiB; configurable `worker.config.outputLimitBytes` (or equivalent) | Default approved R17; configurability Planned M20 |
+| Worker kill cleanup | 5 s kill grace; 2 s `taskkill` wait | Approved D21b |
+| Code rule timeout | 100 ms synchronous | Approved D22 |
+| `Workspace.replace` | 10 s default settle wait | Existing owner-constrained behavior |
+
+### 15.2 Public validation limits (D19/D19b)
+
+Approved and currently retained:
+
+- Public HTTP/API id strings: at most **512** characters (non-empty, no
+  control characters); `roleLabel` at most **256**.
+- `liveId`: at most **128**, safe filename/directory segment rules; rejects
+  path separators and `.`/`..`. `templateId`: at most **128**, filename-safe
+  regex and not `.`/`..`.
+- HTTP request path at most **2048**; public body/path fields such as live
+  `path`, project directory and string input at most **4096**.
+- Bearer token and answer hover token at most **4096**.
+- `project.id` at most **256**.
+- Guard client parsing caps remain: summary at most **4096**, request/execution
+  ids at most **512**, error messages at most **1024**; client error code
+  syntax and response parsing caps retained.
+- ControlClient response body at most **2 MiB**; ControlServer body at most
+  **1 MiB** by default.
+- Guard settled-request memory currently retains **256** request ids; this is
+  an internal bound, not a public contract.
+
+## 16. Known implementation gaps checklist
+
+Use this checklist when implementing M20; each row is a contract difference,
+not an optional cleanup:
+
+- [ ] Remove attachment classification from WAX runtime/forager/user; deliver
+  all normalized `{ path: string | null; mediaType?: string }` hints; keep user
+  `image`/`file` names as non-empty attachment-count checks; remove synthetic
+  prompt and 25 MiB DSH cap.
+- [ ] Rename schema-visible rules already covered by public docs; keep
+  `live.json`/HiveTemplate top-level lenient, subobject/Honey strict.
+- [ ] Schedule any Bee including control kinds; schedule input template remains
+  TBD until H14 design.
+- [ ] Dispatch redesign: arbitrary graph/node, typed missing-session errors,
+  non-addressable ephemeral graphs, ownerless receiver, Rest+no-future cleanup.
+- [ ] Guard timeout external waxd/CLI configuration; default 120 s retained.
+- [ ] Gather redesign: reserved `default`, ordered first-hit matching, queued
+  packets/group bounded by `assembleQueueMax` (default 256), per-ordinary-type
+  `fallback` map, batch-only `typeQueueMax` (default 256), merged full
+  `lastOutput`, inspect counts, `schemaVersion: 2` without written tombstones
+  and shape-tolerant legacy tombstone ignoring; `default` is `{count}` in
+  assemble and `{}` in batch.
+- [ ] Forager prompt/read decoupling, projection, empty prompt sends nothing,
+  no built-in reads.
+- [ ] Worker cwd outside project; configurable outputLimitBytes; timeout
+  already configurable.
+- [ ] Spread R23 relaxations.
+- [ ] `live.json` `runtime.minIntervalMs` default 500, per-Bee `minIntervalMs`,
+  and `runtime.queueMax` default 1024; guard timeout `--guard-timeout-ms`
+  default 120000 and host `--max-wait-ms` default 30000.
+- [ ] `fresh_once` lazy creation -> write `bindings[nodeId] = sessionId` into
+  `live.json` after first successful trigger, stop reading/writing
+  `graph-bindings.json` and leave the old file untouched; remove busy checks
+  and `allowBusySessions`; decouple unload from waiter; late-result/unload TBD
+  redesign.
+- [ ] Lazy load when only `live.json` exists (Honey optional).
+- [ ] H11 in-place topology editing design; retire or redefine current migrate.
+- [ ] H10/H12/H13 consistency and Honey layout migration to
+  `lives/<liveId>/honey/...`.
+- [ ] Observability wiring, log file, counters, query surface; metadata-only
+  logging hard rule.
+- [ ] Final error-handling design for D3/D6/D7, H8, R9, gather timeout,
+  process/crash recovery.
+
+## 17. Open questions requiring owner/design decisions
+
+1. Late-result wait ownership, reload/unload mechanics, retry and conflict
+   policy (H2/H2b/H3/H4).
+2. Error handling defaults D3/D6/D7, H8 uncertain outcome semantics, R9 final
+   target-full policy, gather timeout and extreme recovery.
+3. In-place topology editing semantics and retirement of unload/reload migrate
+   (H11).
+4. Schedule value template with time variables and persistence of last-fire
+   times (H14); schedule target C1 is decided.
+5. Dispatch ephemeral graph construction details and ownerless reply receiver
+   design (C5e); typed missing-session error rule is decided.
+6. Honey layout migration plan from apiaries path to lives path; existing
+   state handling.
+7. Observability log destination/format/retention, drop/failed counter and
+   query surface (O4–O6).
+8. `HiveTemplate` exact public shape (H13).
+9. Plugin-defined Bee kinds: their public contract and loader slice.
+10. `RoleLabel`: final public semantics beyond the current comment/label-only
+    behavior.
+11. Final non-image attachment manifest format, if the owner chooses to
+    standardize what is currently adapter-owned and not fixed by this contract.
+12. Eventual error-handling changes to guard semantics (current guard
+    timeout/decision behavior and option names are settled).

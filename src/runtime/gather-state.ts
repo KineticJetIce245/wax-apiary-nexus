@@ -44,6 +44,32 @@ export function gatherTypeNames(types: Readonly<Record<string, GatherTypeConfig>
   return Object.keys(types);
 }
 
+/**
+ * Assemble slot capacity of a declared type. The parser always sets `count`
+ * for assemble types; batch types omit it and never need a per-group capacity.
+ */
+export function gatherTypeCount(type: GatherTypeConfig): number {
+  return type.count ?? 1;
+}
+
+/**
+ * True when an assemble packet has reached its completion condition: all
+ * ordinary types at their counts, or the `default` slot at its count when
+ * `default` is the only declared type. An optional `default` slot does not
+ * hold back a packet that has all ordinary types.
+ */
+export function isGatherGroupComplete(
+  entries: Readonly<Record<string, readonly JsonValue[]>>,
+  types: Readonly<Record<string, GatherTypeConfig>>,
+): boolean {
+  const declared = Object.entries(types);
+  const ordinary = declared.filter(([, type]) => type.kind === 'ordinary');
+  const required = ordinary.length > 0 ? ordinary : declared;
+  return required.every(
+    ([name, type]) => (entries[name]?.length ?? 0) >= gatherTypeCount(type),
+  );
+}
+
 /** True when the state carries nothing that must survive a snapshot. */
 export function isEmptyGatherState(state: GatherState): boolean {
   return (

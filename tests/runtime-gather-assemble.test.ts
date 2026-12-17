@@ -128,7 +128,7 @@ test('FIFO groups complete one at a time and the next input starts a new group',
   assert.deepEqual(failureMessages(log.entries, 'gather'), []);
 });
 
-test('zero and multiple matcher hits are typed drops', async () => {
+test('zero matcher hits are typed drops and multiple hits pick the first declared type', async () => {
   const noMatch = setup(
     gatherDefinition('gather-no-match', { types: { a: TYPE_A } }),
   );
@@ -138,23 +138,27 @@ test('zero and multiple matcher hits are typed drops', async () => {
   assert.equal(noMatch.runtime.snapshot().nodes['gather']?.lastOutput, undefined);
   assert.equal(noMatch.runtime.snapshot().rest, true);
 
-  const ambiguous = setup(
-    gatherDefinition('gather-ambiguous', {
+  const firstWins = setup(
+    gatherDefinition('gather-first-hit', {
       types: {
-        a: { match: { path: 'role', exists: true }, count: 1, reads: ['message'] },
         b: { match: { path: 'role', exists: true }, count: 1, reads: ['message'] },
+        a: { match: { path: 'role', exists: true }, count: 1, reads: ['message'] },
       },
     }),
   );
-  await ambiguous.runtime.admit('gather', { role: 'a', message: 'x' });
-  await ambiguous.runtime.settle();
-  assert.equal(failureMessages(ambiguous.log.entries, 'gather')[0], 'gather-input');
-  assert.equal(ambiguous.runtime.snapshot().nodes['gather']?.lastOutput, undefined);
+  await firstWins.runtime.admit('gather', { role: 'a', message: 'x' });
+  await firstWins.runtime.settle();
+  assert.deepEqual(firstWins.runtime.snapshot().nodes['gather']?.gather?.groups[0]?.entries, {
+    b: ['x'],
+    a: [],
+  });
+  assert.deepEqual(failureMessages(firstWins.log.entries, 'gather'), []);
 });
 
 test('a full type queue drops the overflowing input and keeps the package intact', async () => {
+  // M20b2 replaces this pre-packet per-type check with the packet-queue bound.
   const definition = gatherDefinition('gather-queue-max', {
-    typeQueueMax: 2,
+    assembleQueueMax: 2,
     types: {
       a: { match: { path: 'role', equals: 'a' }, count: 2, reads: ['message'] },
       b: TYPE_B,
@@ -476,7 +480,7 @@ test('typeQueueMax bounds one type across every open keyed group', async () => {
   const { runtime, log } = setup(
     gatherDefinition('gather-cross-group-max', {
       groupBy: 'topic',
-      typeQueueMax: 2,
+      assembleQueueMax: 2,
       types: {
         a: { match: { path: 'role', equals: 'a' }, count: 2, reads: ['message'] },
         b: { match: { path: 'role', equals: 'b' }, count: 1, reads: ['message'] },

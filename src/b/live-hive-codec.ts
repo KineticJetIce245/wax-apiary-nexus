@@ -8,6 +8,7 @@ import {
   type CompositionDefinition,
   type EdgeDefinition,
   type GatherConfig,
+  type GatherTypeConfig,
   type NodeDefinition,
   type SpreadConfig,
 } from '../runtime/index.js';
@@ -256,28 +257,45 @@ function importSpreadConfig(config: SpreadConfig): Record<string, unknown> {
   return spread;
 }
 
-/** Batch types carry no `count`; the runtime normalizes it to one internally. */
+/**
+ * Gather config imports by shape: `default` is `{ count }` for assemble and
+ * `{}` for batch; ordinary types carry no batch `count` and include `fallback`
+ * only when defined. Each strategy emits only its own queue bound.
+ */
 function importGatherConfig(config: GatherConfig): Record<string, unknown> {
   const types: Record<string, unknown> = {};
   for (const [name, type] of Object.entries(config.types)) {
-    types[name] = {
-      match: structuredClone(type.match),
-      ...(config.strategy === 'assemble' ? { count: type.count } : {}),
-      reads: [...type.reads],
-    };
+    types[name] = importGatherType(type, config.strategy);
   }
   const gather: Record<string, unknown> = {
     strategy: config.strategy,
     types,
-    typeQueueMax: config.typeQueueMax,
   };
-  if (config.strategy === 'assemble' && config.groupBy !== undefined) {
-    gather['groupBy'] = structuredClone(config.groupBy);
-  }
-  if (config.strategy === 'batch') {
+  if (config.strategy === 'assemble') {
+    gather['assembleQueueMax'] = config.assembleQueueMax;
+    if (config.groupBy !== undefined) {
+      gather['groupBy'] = structuredClone(config.groupBy);
+    }
+  } else {
+    gather['typeQueueMax'] = config.typeQueueMax;
     gather['batch'] = structuredClone(config.batch);
   }
   return gather;
+}
+
+function importGatherType(
+  type: GatherTypeConfig,
+  strategy: GatherConfig['strategy'],
+): Record<string, unknown> {
+  if (type.kind === 'default') {
+    return strategy === 'assemble' && type.count !== undefined ? { count: type.count } : {};
+  }
+  return {
+    match: structuredClone(type.match),
+    ...(strategy === 'assemble' && type.count !== undefined ? { count: type.count } : {}),
+    reads: [...type.reads],
+    ...(type.fallback === undefined ? {} : { fallback: structuredClone(type.fallback) }),
+  };
 }
 
 function importEdges(

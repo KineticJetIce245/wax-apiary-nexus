@@ -427,20 +427,30 @@ Spread = {
 
 ### 6.1 Final rules
 
+**Status (M20b1):** the gather config schema and validation, reserved `default`
+type shapes, declaration-order first-hit matching, whole-Value `default`
+entries, per-ordinary-type `fallback` projection, assemble-only
+`assembleQueueMax` parsing/storage, batch-only `typeQueueMax`, and codec
+round-trip are implemented. Packet-queue runtime behavior for
+`assembleQueueMax` (R1), tombstone removal/restore tolerance, merged
+`lastOutput` and inspect counts remain **Planned (M20 B2)**.
+
 - Gather is one Bee with one input receptor; `pool` is not a separate strategy.
   `strategy` is `assemble` (default) or `batch`. Both keep internal state owned
   by the gather node, persisted in Honey.
-- `types` must be non-empty; each type name must be non-empty. Ordinary types
-  have a `match` rule. Matching scans declared ordinary types in order;
-  **first hit wins**, no ambiguity error. An input matching no ordinary type is
-  handled by the reserved catch-all type `default` if configured; otherwise it
-  is a typed error and dropped.
-- `default` is a reserved type name with no matcher, reads or fallback. It
-  catches unmatched input and stores the **whole Value** unchanged as its
-  entry. A type named `default` carrying `match` is invalid; `default` has no
-  `reads` or `fallback` in either strategy and may be the only declared type.
-- **Planned (M20):** the final per-strategy config for `default` is:
-  - in `assemble`, `{ "count": <positive integer> }` (required) is the
+- **Implemented (M20b1):** `types` must be non-empty; each type name must be
+  non-empty. Ordinary types have a `match` rule. Matching scans declared
+  ordinary types in order; **first hit wins**, no ambiguity error. An input
+  matching no ordinary type is handled by the reserved catch-all type
+  `default` if configured; otherwise it is a typed error and dropped.
+- **Implemented (M20b1):** `default` is a reserved type name with no matcher,
+  reads or fallback. It catches unmatched input and stores the **whole Value**
+  unchanged as its entry. A type named `default` carrying `match` is invalid;
+  `default` has no `reads` or `fallback` in either strategy and may be the only
+  declared type.
+- **Implemented (M20b1) per-strategy config for `default`:**
+  - in `assemble`, `{ "count": <positive integer> }` (required; no
+    match/reads/fallback/unknown fields) is the
     per-packet maximum number of optional `default` slots. If `assemble`
     declares ordinary types, `default` is optional and a packet emits when all
     ordinary types reach their counts; if `assemble` declares only `default`,
@@ -448,17 +458,18 @@ Spread = {
     its configured `count`. Ordinary assemble types must have `match` and
     positive `count` (plus optional `reads`/`fallback`).
   - in `batch`, `default` config is `{}` only (no `count`, `reads`, `fallback`
-    or `groupBy`). Batch may declare only `default`, which is a pure
+    or unknown fields). Batch may declare only `default`, which is a pure
     packager: non-signal inputs enter `default`; a signal emits
     `{ default: [...] }`. Ordinary batch types require `match` and may have
-    `reads`/`fallback`, but have no `count`.
-- `reads` projection (R2, approved): omitted/empty reads produces `{}` for each
-  entry (R3); one read path produces its scalar value; multiple read paths
-  produce an object nested by dot path (`["message","meta.score"]` becomes
-  `{ message, meta: { score } }`). Missing declared read path is an error unless
-  the gather type supplies a fallback. `reads: []` (or omitted) still yields
-  `{}`.
-- **Planned (M20), R8:** each ordinary gather type has optional
+    `reads`/`fallback`, but have no `count`. Batch packages include every
+    declared type key in declaration order, including `default`.
+- `reads` projection (R2, approved; **Implemented M20b1**): omitted/empty reads
+  produces `{}` for each entry (R3); one read path produces its scalar value;
+  multiple read paths produce an object nested by dot path
+  (`["message","meta.score"]` becomes `{ message, meta: { score } }`). Missing
+  declared read path is an error unless the gather type supplies a fallback.
+  `reads: []` (or omitted) still yields `{}`.
+- **Implemented (M20b1), R8:** each ordinary gather type has optional
   `fallback: { "<dot path>": <JsonValue> }`, the same shape and path/value
   validation as Bee-level `fallback`. A missing read path is filled in the
   projected entry from that fallback value, including `null` as a present
@@ -468,19 +479,21 @@ Spread = {
 
 `assemble` final:
 
-- The internal accumulation structure is a bounded FIFO queue of packets/groups.
+- **Planned (M20 B2) runtime behavior:** the internal accumulation structure is
+  a bounded FIFO queue of packets/groups.
   For each key, when the current packet's slot for a type is full (`count`),
   the next input of that type opens a new packet for the same key. Multiple
   open packets for the same key may queue concurrently. No input is discarded
   merely because that key's current packet slot is full.
-- **Planned (M20 B2) internal queue bound:** assemble has optional config
-  `assembleQueueMax`, a positive integer defaulting to **256**. It counts
-  incomplete packets/groups across all keys for that gather. When the bound is
-  reached, a new incoming input is dropped/rejected with typed
-  `GatherInputError` (`gather-input`), logged and dropped, never silently
-  ignored. This bound is separate from `typeQueueMax`.
-- `typeQueueMax` is **not** used by assemble. There is no `count <=
-  typeQueueMax` cross-check; that relation is obsolete (R6).
+- **Config implemented (M20b1); bound behavior Planned (M20 B2):** assemble
+  has optional config `assembleQueueMax`, a positive integer defaulting to
+  **256** (rejected on batch). It counts incomplete packets/groups across all
+  keys for that gather. When the bound is reached, a new incoming input is
+  dropped/rejected with typed `GatherInputError` (`gather-input`), logged and
+  dropped, never silently ignored. This bound is separate from `typeQueueMax`.
+- `typeQueueMax` is **not** used by assemble; it is batch-only and rejected on
+  assemble configs (M20b1). There is no `count <= typeQueueMax` cross-check;
+  that relation is obsolete (R6).
 - `default` in assemble is an optional slot with a configured maximum count
   (required positive integer `default.count`, e.g. `{ "count": 1 }`), not a
   minimum that must be met. A `default` arrival may create a packet; ordinary
@@ -511,7 +524,7 @@ Spread = {
 Common final rules:
 
 - Completed packets leave no tombstone and a key may open new work later.
-  **Approved final rule; Planned (M20) implementation:** new `field.json`
+  **Approved final rule; Planned (M20 B2) implementation:** new `field.json`
   snapshots never write `tombstones`. Persisted Honey stays `schemaVersion: 2`;
   there is no schema version bump. Restore accepts legacy `tombstones` entries
   inside persisted gather state without validating their contents and ignores
@@ -521,29 +534,39 @@ Common final rules:
 - `inspect`/status `gathers` count: assemble counts incomplete
   packets/groups (multiple open packets for the same key count separately; no
   tombstones); batch counts `1` when any queue is non-empty, else `0` (R20,
-  approved; implementation planned with the queue redesign).
+  approved; implementation **Planned (M20 B2)**).
 - Gather packages are explicit outputs and write `lastOutput`; gather does not
   use ordinary merge/write-back or `writes`/`filter`.
 
 ### 6.2 Current implementation notes (divergent)
 
-Current implementation (gather baseline origin `ac60d2d`):
+Baseline origin `ac60d2d`; M20b1 added the gather config and matching layer:
 
-- `assemble` defaults to a single FIFO group or one keyed group; `count` is
-  positive and exact. A keyed group that already has `count` entries of a type
-  rejects the extra input. `typeQueueMax` bounds one type across all open
-  groups and defaults to 256. An input matching multiple types is an ambiguity
-  error. Empty/omitted `reads` already gives `{}`; multiple reads already nest
-  by dot path. Missing read path is a typed error and drop. No per-type
-  fallback, no reserved `default`, and no bounded packet queue.
-- `batch` rejects `count` and `groupBy`, requires `batch.signal`, checks signal
-  first, emits all declared types including empty arrays, and bounds each type
-  by `typeQueueMax` default 256. No `default` type; multiple matches are
-  ambiguous. Empty flush is already implemented.
-- Closed keyed assemble groups create tombstones retained for at most 64
-  records / 1 hour; inspecting counts open groups plus tombstones. A keyed group
-  tombstone rejects later inputs for that key. Rest already counts open groups
-  and non-empty batch queues. Honey restore validates and restores tombstones.
+- Config/validation (M20b1): non-empty `types`; reserved `default` (`{ count }`
+  in assemble, `{}` in batch; no match/reads/fallback); assemble ordinary types
+  require `match` and positive `count`; batch ordinary types require `match`
+  and reject `count`; ordinary types accept optional `reads` (default `[]`) and
+  `fallback`; `assembleQueueMax` (default 256) is parsed/stored on assemble and
+  rejected on batch; `typeQueueMax` (default 256) is batch-only and rejected on
+  assemble. The codec round-trips all of these shapes.
+- Matching/projection (M20b1): ordinary types are scanned in declaration order
+  and the first hit wins (no ambiguity error). Unmatched input goes to
+  `default` as the whole Value cloned unchanged when declared, otherwise it is
+  a typed drop. Ordinary `reads` projection shapes `{}`/scalar/nested object; a
+  missing read path now uses `fallback[path]` (cloned, `null` present) when
+  defined and otherwise drops with `GatherInputError`. Batch checks the signal
+  first and accepts `default` as a whole-Value queue; package keys follow
+  declaration order including `default`.
+- Assemble state still uses the pre-M20 single-group model (M20b2 replaces it):
+  one group per key (or one FIFO group), a keyed group with a full type slot
+  rejects the extra input instead of queueing a new packet, and the old
+  per-type entry check temporarily uses `assembleQueueMax` in place of a
+  bounded FIFO packet queue. Incomplete groups block Rest.
+- Tombstones remain: closed keyed assemble groups retain tombstones for at
+  most 64 records / 1 hour; inspecting counts open groups plus tombstones; a
+  keyed group tombstone rejects later inputs for that key. Honey restore
+  validates and restores tombstones (still v2). Merged-value `lastOutput`
+  (R11) and final gather status counts (R20) are not implemented yet.
 - Errors in matching, missing reads, full queue or closed group are
   `GatherInputError` (`gather-input`), logged through the runtime log and the
   incoming input is dropped.
@@ -1033,7 +1056,7 @@ Current `field.json` schema v2:
   counts/queues/tombstones. User hover resumes; guard/timer hover is not
   restored and never auto-allowed. Restored active waits for its own result
   and is not replayed.
-- **Final tombstone rule (Planned M20):** persisted Honey stays
+- **Final tombstone rule (Planned M20 B2):** persisted Honey stays
   `schemaVersion: 2`; no schema version bump occurs. New `field.json` writes
   never emit `tombstones`. Restore accepts legacy `tombstones` entries inside
   persisted gather state without validating their contents (shape-tolerant)
@@ -1159,9 +1182,9 @@ Until replaced:
 | Runtime `queueMax` | `live.json` `runtime.queueMax` positive integer, default 1024; internal runtime default 1024 | Approved D2; implemented M20 A1/A3 |
 | Runtime `minIntervalMs` | `live.json` `runtime.minIntervalMs` positive integer, default 500 ms; optional per-Bee `minIntervalMs` override; no hard 1000 floor | Approved R12; implemented M20 A1/A3 |
 | Runtime `queueTtlMs` | Current 7 days (604800000 ms), only receptor waiting entries expire | Semantics R10 approved; default D3 TBD |
-| Gather `typeQueueMax` | 256; batch only | Batch default D4 approved; assemble exclusion Planned M20/R5 |
-| Gather `assembleQueueMax` | Positive integer, default 256; incomplete packets/groups across all keys for that gather; overflow typed `GatherInputError` log + drop | Planned M20 B2 |
-| Tombstones | Current 64 closed keyed groups / 1 h | Removed by approval D5; `schemaVersion` stays 2, writer emits none, legacy entries ignored; Planned M20 |
+| Gather `typeQueueMax` | 256; batch only (rejected on assemble) | Batch default D4 approved; implemented M20b1 |
+| Gather `assembleQueueMax` | Positive integer, default 256; assemble-only config; incomplete packets/groups across all keys for that gather; overflow typed `GatherInputError` log + drop | Config/validation/default parsed and stored M20b1; bound runtime behavior Planned M20 B2 |
+| Tombstones | Current 64 closed keyed groups / 1 h | Removed by approval D5; `schemaVersion` stays 2, writer emits none, legacy entries ignored; Planned M20 B2 |
 | Receptor overflow | Current default `reject`; `block` default timeout 30 s, FIFO waiting | Current implementation; final defaults/order D6/D7 TBD |
 | Guard timeout | Option `guardTimeoutMs`, positive integer, default 120000 ms, max 2147483647 ms; waxd CLI `--guard-timeout-ms`; runtime sole deadline, broker fallback only | Default/semantics C3/H6 approved; CLI/config exposure implemented M20a3 |
 | Idle LiveHive TTL | 30 min with Honey configured, configurable; 0 = disabled; pending Guard blocks unload | Approved D9 |
@@ -1223,12 +1246,15 @@ not an optional cleanup:
   non-addressable ephemeral graphs, ownerless receiver, Rest+no-future cleanup.
 - [x] Guard timeout external waxd/CLI configuration; default 120 s retained
   (M20a3 C3).
-- [ ] Gather redesign: reserved `default`, ordered first-hit matching, queued
-  packets/group bounded by `assembleQueueMax` (default 256), per-ordinary-type
-  `fallback` map, batch-only `typeQueueMax` (default 256), merged full
-  `lastOutput`, inspect counts, `schemaVersion: 2` without written tombstones
-  and shape-tolerant legacy tombstone ignoring; `default` is `{count}` in
-  assemble and `{}` in batch.
+- [x] Gather config and matching layer (M20b1): reserved `default` type
+  (`{count}` assemble, `{}` batch), ordered first-hit matching, whole-Value
+  `default` entries, per-ordinary-type `fallback` map, assemble-only
+  `assembleQueueMax` (default 256, parsed/stored), batch-only `typeQueueMax`
+  (default 256), and codec round-trip.
+- [ ] Gather queue/persistence redesign (M20 B2): queued packets/groups bounded
+  by `assembleQueueMax` runtime behavior (overflow typed `GatherInputError`
+  log + drop), merged full `lastOutput`, inspect counts, `schemaVersion: 2`
+  without written tombstones and shape-tolerant legacy tombstone ignoring.
 - [ ] Forager prompt/read decoupling, projection, empty prompt sends nothing,
   no built-in reads.
 - [x] Worker cwd anywhere without project containment; configurable

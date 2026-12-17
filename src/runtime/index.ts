@@ -83,6 +83,8 @@ export type {
   SpreadCloneConfig,
   SpreadConfig,
   SpreadNode,
+  GatherDefaultTypeConfig,
+  GatherOrdinaryTypeConfig,
   GatherTypeConfig,
   GatherConfig,
   GatherGroup,

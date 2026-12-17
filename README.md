@@ -127,7 +127,12 @@ control Bees (C1), waxd `--guard-timeout-ms` (default 120000) and
 `--max-wait-ms` (default 30000) with matching ControlServer/host options
 (both bounded by Node's 2147483647 ms timer limit; C3/D10), and trigger/answer
 lazy-load whenever only `live.json` exists with Honey optional (H10).
-`waxd --help`/`-h` prints usage without starting adapters. The following
+M20b1 implements the gather config and matching layer: reserved `default`
+type (`{ count }` in assemble, `{}` in batch), declaration-order first-hit
+matching, whole-Value `default` entries, per-ordinary-type `fallback` maps,
+assemble-only `assembleQueueMax` (default 256), batch-only `typeQueueMax`
+(default 256), and codec round-trip. `waxd --help`/`-h` prints usage without
+starting adapters. The following
 approved directions and resolved design details are **not yet implemented**;
 DESIGN-DETAILS records their exact status and planned slice where assigned:
 
@@ -136,10 +141,10 @@ DESIGN-DETAILS records their exact status and planned slice where assigned:
   non-image attachments actually delivered;
 - forager prompt/read decoupling, removal of built-in reads and the synthetic
   attachment prompt, and empty-prompt no-submit;
-- gather packet queues bounded by `assembleQueueMax` (default 256), reserved
-  `default` config, ordinary-type fallback maps, batch-only `typeQueueMax`
-  (default 256), merged-value `lastOutput`, `schemaVersion: 2` without written
-  tombstones, and the corresponding status counts;
+- gather packet-queue runtime behavior bounded by `assembleQueueMax` (default
+  256; config and matching already implemented in M20b1), merged-value
+  `lastOutput`, `schemaVersion: 2` without written tombstones, and the
+  corresponding status counts;
 - lazy `fresh_once` creation that writes `bindings[nodeId] = sessionId` into
   `live.json` after first successful trigger and leaves legacy
   `graph-bindings.json` untouched, plus removing busy binding checks and

@@ -8,7 +8,11 @@
  * A mismatch fails closed; nothing is replayed.
  */
 
-import { pruneGatherTombstones } from './gather-state.js';
+import {
+  gatherTypeCount,
+  isGatherGroupComplete,
+  pruneGatherTombstones,
+} from './gather-state.js';
 import { FieldRestoreError } from './errors.js';
 import type {
   AssembleGatherConfig,
@@ -104,7 +108,7 @@ function restoreGroup(
     }
     group.key = saved.key;
   }
-  if (isComplete(entries, config.types)) {
+  if (isGatherGroupComplete(entries, config.types)) {
     fail(
       `${path}: every type already reached its count; a completed group is ` +
         'emitted immediately and is never persisted',
@@ -150,10 +154,11 @@ function assertGroupTypeCounts(
 ): void {
   for (const [name, type] of Object.entries(config.types)) {
     const length = entries[name]?.length ?? 0;
-    if (length > type.count) {
+    const count = gatherTypeCount(type);
+    if (length > count) {
       fail(
         `persisted gather '${beeId}' (${path}.${name}): ` +
-          `${String(length)} entries exceed count ${String(type.count)}`,
+          `${String(length)} entries exceed count ${String(count)}`,
       );
     }
   }
@@ -175,7 +180,11 @@ function assertBatchQueueBounds(
   }
 }
 
-/** typeQueueMax bounds one type across every open assemble group. */
+/**
+ * Temporary pre-M20b2 check: entries held for one type across every open
+ * assemble group are compared against `assembleQueueMax`; M20b2 replaces this
+ * with the packet-queue bound.
+ */
 function assertTypeQueueTotals(
   beeId: string,
   config: AssembleGatherConfig,
@@ -188,10 +197,10 @@ function assertTypeQueueTotals(
     }
   }
   for (const [name, total] of Object.entries(held)) {
-    if (total > config.typeQueueMax) {
+    if (total > config.assembleQueueMax) {
       fail(
         `persisted gather '${beeId}' type '${name}' holds ${String(total)} entries ` +
-          `across open groups, over typeQueueMax ${String(config.typeQueueMax)}`,
+          `across open groups, over assembleQueueMax ${String(config.assembleQueueMax)}`,
       );
     }
   }
@@ -256,15 +265,6 @@ function assertTombstoneKeys(
       fail(`persisted gather '${beeId}' has an open and closed group for key '${group.key}'`);
     }
   }
-}
-
-function isComplete(
-  entries: Readonly<Record<string, readonly JsonValue[]>>,
-  types: Readonly<Record<string, GatherTypeConfig>>,
-): boolean {
-  return Object.entries(types).every(
-    ([name, type]) => (entries[name]?.length ?? 0) === type.count,
-  );
 }
 
 function fail(message: string): never {

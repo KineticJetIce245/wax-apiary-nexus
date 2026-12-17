@@ -1,11 +1,17 @@
 /**
  * Gather: one receptor plus per-type queues, with two strategies (ARCH §4.13).
  *
- * `assemble` waits until every declared type reaches its count, then emits one
- * package `{ type: [entries] }` immediately. A group has an exact capacity of
- * `count` entries per type: a keyed group rejects a further entry for a full
- * type, and a FIFO input joins the oldest group that still needs that type.
- * `typeQueueMax` bounds one type across every open group.
+ * Matching scans ordinary types in declaration order; the first hit wins, and
+ * the reserved `default` type catches any unmatched input as the whole Value.
+ * Ordinary entries project declared reads, filling missing paths from the
+ * type's static `fallback`; a missing path without a fallback is a typed drop.
+ *
+ * `assemble` waits until every declared ordinary type reaches its count (or,
+ * for a default-only config, the default slot reaches its count), then emits
+ * one package `{ type: [entries] }` immediately. The pre-M20 group model
+ * remains here: a keyed group rejects a further entry for a full type, and a
+ * FIFO input joins the oldest group that still needs that type. M20b2 replaces
+ * this model with bounded FIFO packets.
  *
  * `batch` checks `batch.signal` first. A matching input is consumed as the flush
  * signal and one package is built from everything accumulated; otherwise the
@@ -23,7 +29,9 @@ import { GatherInputError } from './errors.js';
 import {
   createGatherState,
   createTypeQueues,
+  gatherTypeCount,
   gatherTypeNames,
+  isGatherGroupComplete,
   pruneGatherTombstones,
 } from './gather-state.js';
 import { stateOf } from './queue.js';
@@ -77,18 +85,21 @@ function runAssemble(
   if (key !== undefined && gather.tombstones.some((tombstone) => tombstone.key === key)) {
     throw new GatherInputError(`${label} group is closed`);
   }
-  const typeName = matchOneType(config.types, value, label);
-  const type = config.types[typeName];
-  if (type === undefined) {
-    throw new GatherInputError(`${label} has no type '${typeName}'`);
-  }
-  const entry = projectEntry(value, type.reads, `${label} type '${typeName}'`);
-  // typeQueueMax bounds one type across every open group; a full type drops the
-  // input before it can create or touch a group.
-  assertTypeQueueRoom(gather, config.typeQueueMax, typeName, label);
-  const group = placeInGroup(gather, config.types, typeName, type.count, key, label);
+  const { name: typeName, type } = matchType(config.types, value, label);
+  const entry = projectEntry(value, type, `${label} type '${typeName}'`);
+  // M20b2 replaces this pre-packet per-type check with the assembleQueueMax
+  // packet-queue bound; typeQueueMax no longer exists on assemble configs.
+  assertTypeQueueRoom(gather, config.assembleQueueMax, typeName, label);
+  const group = placeInGroup(
+    gather,
+    config.types,
+    typeName,
+    gatherTypeCount(type),
+    key,
+    label,
+  );
   requireTypeQueue(group, typeName, `${label} type '${typeName}'`).push(entry);
-  if (!isGroupComplete(group, config.types)) {
+  if (!isGatherGroupComplete(group.entries, config.types)) {
     return 'queued';
   }
   closeGroup(gather, group, ctx.now(), ctx.iso());
@@ -112,12 +123,8 @@ function runBatch(
     deliverPackage(ctx, node, nodeState, packageValue);
     return 'flushed';
   }
-  const typeName = matchOneType(config.types, value, label);
-  const entry = projectEntry(
-    value,
-    config.types[typeName]?.reads ?? [],
-    `${label} type '${typeName}'`,
-  );
+  const { name: typeName, type } = matchType(config.types, value, label);
+  const entry = projectEntry(value, type, `${label} type '${typeName}'`);
   const queues = batchQueues(gather, gatherTypeNames(config.types));
   const queue = queues[typeName];
   if (queue === undefined) {
@@ -141,56 +148,78 @@ function batchQueues(
   return queues;
 }
 
-function matchOneType(
+/**
+ * Picks the first ordinary type (in declaration order) whose rule matches;
+ * unmatched input goes to the reserved `default` type when declared.
+ */
+function matchType(
   types: Readonly<Record<string, GatherTypeConfig>>,
   value: Value,
   label: string,
-): string {
-  let matched: string | undefined;
+): { name: string; type: GatherTypeConfig } {
   for (const [name, type] of Object.entries(types)) {
-    if (!matchesRule(type.match, value, `${label} type '${name}'`)) {
+    if (type.kind !== 'ordinary') {
       continue;
     }
-    if (matched !== undefined) {
-      throw new GatherInputError(
-        `${label} input is ambiguous between '${matched}' and '${name}'`,
-      );
+    if (matchesRule(type.match, value, `${label} type '${name}'`)) {
+      return { name, type };
     }
-    matched = name;
   }
-  if (matched === undefined) {
-    throw new GatherInputError(`${label} input matches no declared type`);
+  if (Object.hasOwn(types, 'default')) {
+    const fallback = types['default'];
+    if (fallback !== undefined && fallback.kind === 'default') {
+      return { name: 'default', type: fallback };
+    }
   }
-  return matched;
+  throw new GatherInputError(`${label} input matches no declared type`);
 }
 
-/** One read path yields the scalar; several yield a nested object. */
-function projectEntry(value: Value, reads: readonly string[], label: string): JsonValue {
+/**
+ * Projects one entry: `default` keeps the whole Value; ordinary types yield the
+ * scalar for one read and a nested object for several (or `{}` for none).
+ */
+function projectEntry(value: Value, type: GatherTypeConfig, label: string): JsonValue {
+  if (type.kind === 'default') {
+    return cloneJson(value);
+  }
+  const { reads, fallback } = type;
   if (reads.length === 1) {
     const path = reads[0];
     if (path !== undefined) {
-      return readRequired(value, path, label);
+      return readWithFallback(value, path, fallback, label);
     }
   }
   const entry: Value = {};
   for (const path of reads) {
-    setReadPath(entry, path, readRequired(value, path, label));
+    setReadPath(entry, path, readWithFallback(value, path, fallback, label));
   }
   return entry;
 }
 
-function readRequired(value: Value, path: string, label: string): JsonValue {
+function readWithFallback(
+  value: Value,
+  path: string,
+  fallback: Readonly<Record<string, JsonValue>> | undefined,
+  label: string,
+): JsonValue {
   const found = getPath(value, path);
-  if (!found.found) {
-    throw new GatherInputError(`${label} is missing read path '${path}'`);
+  if (found.found) {
+    return cloneJson(found.value as JsonValue);
   }
-  return cloneJson(found.value as JsonValue);
+  if (fallback !== undefined && Object.hasOwn(fallback, path)) {
+    return cloneJson(fallback[path] as JsonValue);
+  }
+  throw new GatherInputError(`${label} is missing read path '${path}'`);
 }
 
-/** Entries already held for one type, across every open group. */
+/**
+ * Temporary pre-M20b2 check: entries already held for one type across every
+ * open group are compared against `assembleQueueMax`. M20b2 replaces it with
+ * the packet-queue bound counting incomplete packets/groups.
+ */
 function assertTypeQueueRoom(
   gather: GatherState,
-  typeQueueMax: number,
+  queueMax: number,
   typeName: string,
   label: string,
 ): void {
@@ -198,9 +227,9 @@ function assertTypeQueueRoom(
   for (const group of gather.groups) {
     held += typeQueueLength(group, typeName);
   }
-  if (held >= typeQueueMax) {
+  if (held >= queueMax) {
     throw new GatherInputError(
-      `${label} type '${typeName}' queue is full (limit ${String(typeQueueMax)})`,
+      `${label} type '${typeName}' queue is full (limit ${String(queueMax)})`,
     );
   }
 }
@@ -260,15 +289,6 @@ function requireTypeQueue(group: GatherGroup, typeName: string, label: string): 
     throw new GatherInputError(`${label} has no queue for type '${typeName}'`);
   }
   return queue;
-}
-
-function isGroupComplete(
-  group: GatherGroup,
-  types: Readonly<Record<string, GatherTypeConfig>>,
-): boolean {
-  return Object.entries(types).every(
-    ([name, type]) => (group.entries[name]?.length ?? 0) >= type.count,
-  );
 }
 
 /** Closes one group: it leaves the open list, and a key becomes a tombstone. */

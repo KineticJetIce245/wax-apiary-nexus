@@ -2,13 +2,18 @@ import type {
   AssembleGatherConfig,
   BatchGatherConfig,
   GatherConfig,
+  GatherOrdinaryTypeConfig,
   GatherTypeConfig,
   GroupKey,
   JsonValue,
   SpreadConfig,
 } from './types.js';
 import { isValidPath } from './value-paths.js';
-import { DEFAULT_TYPE_QUEUE_MAX } from './definition-constants.js';
+import {
+  DEFAULT_ASSEMBLE_QUEUE_MAX,
+  DEFAULT_TYPE_QUEUE_MAX,
+} from './definition-constants.js';
+import { parseStaticFallback } from './definition-io.js';
 import {
   isNonEmptyString,
   isPositiveInteger,
@@ -125,56 +130,62 @@ function parseCleaveTargets(
   return valid ? { strategy: 'cleave', targets } : null;
 }
 
-/** Parses the M19 gather config: assemble (default) or batch sentinel flush. */
+/** Parses the gather config: assemble (default) or batch sentinel flush. */
 export function parseGatherConfig(
   config: Record<string, unknown>,
   path: string,
   issues: string[],
 ): GatherConfig | null {
-  pushUnknownFields(
-    config,
-    ['strategy', 'types', 'groupBy', 'batch', 'typeQueueMax'],
-    path,
-    issues,
-  );
+  const allowed = ['strategy', 'types', 'groupBy', 'batch', 'typeQueueMax', 'assembleQueueMax'];
+  pushUnknownFields(config, allowed, path, issues);
   const strategy = config['strategy'] ?? 'assemble';
   if (strategy !== 'assemble' && strategy !== 'batch') {
     issues.push(`${path}.strategy: expected 'assemble' or 'batch'`);
     return null;
   }
-  const typeQueueMax = parseTypeQueueMax(config['typeQueueMax'], `${path}.typeQueueMax`, issues);
   const types = parseTypes(config['types'], `${path}.types`, strategy, issues);
-  if (typeQueueMax === null || types === null) {
+  if (types === null) return null;
+  return strategy === 'batch'
+    ? parseBatch(config, path, types, issues)
+    : parseAssemble(config, path, types, issues);
+}
+
+function parseAssemble(
+  config: Record<string, unknown>,
+  path: string,
+  types: Record<string, GatherTypeConfig>,
+  issues: string[],
+): AssembleGatherConfig | null {
+  if (config['typeQueueMax'] !== undefined) {
+    issues.push(`${path}.typeQueueMax: not allowed with strategy 'assemble'`);
     return null;
-  }
-  if (strategy === 'batch') {
-    return parseBatch(config, path, types, typeQueueMax, issues);
   }
   if (config['batch'] !== undefined) {
     issues.push(`${path}.batch: only valid with strategy 'batch'`);
     return null;
   }
+  const assembleQueueMax = parseQueueMax(
+    config['assembleQueueMax'],
+    `${path}.assembleQueueMax`,
+    DEFAULT_ASSEMBLE_QUEUE_MAX,
+    issues,
+  );
+  if (assembleQueueMax === null) return null;
   const groupBy = parseGroupKey(config['groupBy'], `${path}.groupBy`, issues);
-  if (groupBy === null) {
-    return null;
-  }
-  const assembled: AssembleGatherConfig = {
-    strategy: 'assemble',
-    types,
-    typeQueueMax,
+  if (groupBy === null) return null;
+  return {
+    strategy: 'assemble', types, assembleQueueMax,
     ...(groupBy === undefined ? {} : { groupBy }),
   };
-  return assembled;
 }
 
-function parseTypeQueueMax(
+function parseQueueMax(
   raw: unknown,
   path: string,
+  fallback: number,
   issues: string[],
 ): number | null {
-  if (raw === undefined) {
-    return DEFAULT_TYPE_QUEUE_MAX;
-  }
+  if (raw === undefined) return fallback;
   if (!isPositiveInteger(raw)) {
     issues.push(`${path}: expected a positive integer`);
     return null;
@@ -205,7 +216,7 @@ function parseTypes(
       valid = false;
       continue;
     }
-    const type = parseType(raw[name], `${path}.${name}`, strategy, issues);
+    const type = parseType(raw[name], name, `${path}.${name}`, strategy, issues);
     if (type === null) {
       valid = false;
     } else {
@@ -217,6 +228,7 @@ function parseTypes(
 
 function parseType(
   raw: unknown,
+  name: string,
   path: string,
   strategy: 'assemble' | 'batch',
   issues: string[],
@@ -225,24 +237,83 @@ function parseType(
     issues.push(`${path}: expected an object`);
     return null;
   }
-  pushUnknownFields(raw, ['match', 'count', 'reads'], path, issues);
+  return name === 'default'
+    ? parseDefaultType(raw, path, strategy, issues)
+    : parseOrdinaryType(raw, path, strategy, issues);
+}
+
+function parseOrdinaryType(
+  raw: Record<string, unknown>,
+  path: string,
+  strategy: 'assemble' | 'batch',
+  issues: string[],
+): GatherTypeConfig | null {
+  pushUnknownFields(raw, ['match', 'count', 'reads', 'fallback'], path, issues);
   const match = parseRule(raw['match'], `${path}.match`, issues);
   const reads = parseReads(raw['reads'], `${path}.reads`, issues);
-  if (match === null || reads === null) {
+  const fallback = raw['fallback'] === undefined
+    ? undefined
+    : parseStaticFallback(raw['fallback'], `${path}.fallback`, issues);
+  if (match === null || reads === null || fallback === null) {
     return null;
   }
+  const type: GatherOrdinaryTypeConfig = {
+    kind: 'ordinary', match, reads,
+    ...(fallback === undefined ? {} : { fallback }),
+  };
   if (strategy === 'batch') {
     if (raw['count'] !== undefined) {
       issues.push(`${path}.count: not allowed with strategy 'batch'`);
       return null;
     }
-    return { match, count: 1, reads };
+    return type;
   }
   if (!isPositiveInteger(raw['count'])) {
     issues.push(`${path}.count: expected a positive integer`);
     return null;
   }
-  return { match, count: raw['count'], reads };
+  return { ...type, count: raw['count'] };
+}
+
+/** `default` is reserved: assemble takes exactly `{ count }`, batch exactly `{}`. */
+function parseDefaultType(
+  raw: Record<string, unknown>,
+  path: string,
+  strategy: 'assemble' | 'batch',
+  issues: string[],
+): GatherTypeConfig | null {
+  const before = issues.length;
+  pushDefaultFieldIssues(raw, path, strategy, issues);
+  if (issues.length !== before) {
+    return null;
+  }
+  if (strategy === 'batch') {
+    return { kind: 'default' };
+  }
+  if (!isPositiveInteger(raw['count'])) {
+    issues.push(`${path}.count: expected a positive integer`);
+    return null;
+  }
+  return { kind: 'default', count: raw['count'] };
+}
+
+function pushDefaultFieldIssues(
+  raw: Record<string, unknown>,
+  path: string,
+  strategy: 'assemble' | 'batch',
+  issues: string[],
+): void {
+  for (const key of Object.keys(raw)) {
+    if (key === 'count') {
+      if (strategy === 'batch') issues.push(`${path}.count: not allowed with strategy 'batch'`);
+      continue;
+    }
+    if (key === 'match' || key === 'reads' || key === 'fallback') {
+      issues.push(`${path}.${key}: not allowed on the reserved 'default' type`);
+    } else {
+      issues.push(`${path}: unknown field '${key}'`);
+    }
+  }
 }
 
 function parseReads(raw: unknown, path: string, issues: string[]): string[] | null {
@@ -270,13 +341,23 @@ function parseBatch(
   config: Record<string, unknown>,
   path: string,
   types: Record<string, GatherTypeConfig>,
-  typeQueueMax: number,
   issues: string[],
 ): BatchGatherConfig | null {
+  if (config['assembleQueueMax'] !== undefined) {
+    issues.push(`${path}.assembleQueueMax: not allowed with strategy 'batch'`);
+    return null;
+  }
   if (config['groupBy'] !== undefined) {
     issues.push(`${path}.groupBy: not allowed with strategy 'batch'`);
     return null;
   }
+  const typeQueueMax = parseQueueMax(
+    config['typeQueueMax'],
+    `${path}.typeQueueMax`,
+    DEFAULT_TYPE_QUEUE_MAX,
+    issues,
+  );
+  if (typeQueueMax === null) return null;
   const batch = config['batch'];
   if (!isRecord(batch)) {
     issues.push(`${path}.batch: expected { signal: <rule> }`);
@@ -284,9 +365,7 @@ function parseBatch(
   }
   pushUnknownFields(batch, ['signal'], `${path}.batch`, issues);
   const signal = parseRule(batch['signal'], `${path}.batch.signal`, issues);
-  if (signal === null) {
-    return null;
-  }
+  if (signal === null) return null;
   return { strategy: 'batch', batch: { signal }, types, typeQueueMax };
 }
 

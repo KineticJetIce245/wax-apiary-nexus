@@ -27,7 +27,7 @@ test('the M19 gather assemble config parses and executes instead of throwing not
   assert.ok(node !== undefined && node.kind === 'gather');
   const config = (node as GatherNode).config;
   assert.equal(config.strategy, 'assemble');
-  assert.equal(config.typeQueueMax, 256);
+  assert.equal(config.assembleQueueMax, 256);
 
   const log = createMemoryLog();
   const executor = recorder();

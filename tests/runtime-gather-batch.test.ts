@@ -206,28 +206,33 @@ test('typeQueueMax drops an overflowing input and the signal still flushes', asy
   assert.equal(runtime.snapshot().rest, true);
 });
 
-test('no-match, ambiguous and missing-read inputs are typed drops', async () => {
+test('no-match and missing-read inputs are typed drops; first declared match wins', async () => {
   const noMatch = setup(batchDefinition('batch-no-match', { types: { t: TYPE_T } }));
   await noMatch.runtime.admit('gather', { message: 'no role' });
   await noMatch.runtime.settle();
 
-  const ambiguous = setup(
-    batchDefinition('batch-ambiguous', {
+  const firstWins = setup(
+    batchDefinition('batch-first-hit', {
       types: {
-        a: { match: { path: 'role', exists: true }, reads: ['message'] },
         b: { match: { path: 'role', exists: true }, reads: ['message'] },
+        a: { match: { path: 'role', exists: true }, reads: ['message'] },
       },
     }),
   );
-  await ambiguous.runtime.admit('gather', { role: 'x', message: 'x' });
-  await ambiguous.runtime.settle();
+  await firstWins.runtime.admit('gather', { role: 'x', message: 'x' });
+  await firstWins.runtime.admit('gather', flush);
+  await firstWins.runtime.settle();
+  assert.deepEqual(firstWins.runtime.snapshot().nodes['gather']?.lastOutput, {
+    b: ['x'],
+    a: [],
+  });
+  assert.deepEqual(failureMessages(firstWins.log.entries, 'gather'), []);
 
   const missingRead = setup(batchDefinition('batch-missing-read', { types: { t: TYPE_T } }));
   await missingRead.runtime.admit('gather', { role: 't' });
   await missingRead.runtime.settle();
 
   assert.equal(failureMessages(noMatch.log.entries, 'gather')[0], 'gather-input');
-  assert.equal(failureMessages(ambiguous.log.entries, 'gather')[0], 'gather-input');
   assert.equal(failureMessages(missingRead.log.entries, 'gather')[0], 'gather-input');
 });
 

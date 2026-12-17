@@ -165,7 +165,7 @@ test('spread cleave round-trips its BeeId -> dot-path targets', () => {
   );
 });
 
-test('gather assemble round-trips types, count, groupBy and typeQueueMax', () => {
+test('gather assemble round-trips types, count, groupBy and assembleQueueMax', () => {
   const config = {
     strategy: 'assemble',
     groupBy: 'meta.topic',
@@ -181,13 +181,31 @@ test('gather assemble round-trips types, count, groupBy and typeQueueMax', () =>
         reads: ['message', 'meta.score'],
       },
     },
-    typeQueueMax: 8,
+    assembleQueueMax: 8,
   };
   const live = withBeeConfig(spreadLiveHive(), 'gather', config);
   const composition = toCompositionDefinition(live);
   const gather = composition.nodes.get('gather');
   assert.ok(gather !== undefined && gather.kind === 'gather');
-  assert.deepEqual(gather.config, config);
+  assert.deepEqual(gather.config, {
+    strategy: 'assemble',
+    groupBy: 'meta.topic',
+    assembleQueueMax: 8,
+    types: {
+      left: {
+        kind: 'ordinary',
+        match: { path: 'side', equals: 'left' },
+        count: 1,
+        reads: ['message'],
+      },
+      right: {
+        kind: 'ordinary',
+        match: { path: 'meta.score', type: 'number' },
+        count: 2,
+        reads: ['message', 'meta.score'],
+      },
+    },
+  });
 
   const imported = fromCompositionDefinition(composition);
   assert.deepEqual(imported.bees['gather']?.config, config);
@@ -211,7 +229,8 @@ test('gather defaults to assemble when strategy is omitted', () => {
   const gather = composition.nodes.get('gather');
   assert.ok(gather !== undefined && gather.kind === 'gather');
   assert.equal(gather.config['strategy'], 'assemble');
-  assert.equal(gather.config['typeQueueMax'], 256);
+  assert.equal(gather.config['assembleQueueMax'], 256);
+  assert.equal(Object.hasOwn(gather.config, 'typeQueueMax'), false);
 });
 
 test('gather batch round-trips a signal and omits count from its types', () => {
@@ -234,8 +253,8 @@ test('gather batch round-trips a signal and omits count from its types', () => {
     batch: { signal: { path: 'secrete', equals: true } },
     types: {
       right: {
+        kind: 'ordinary',
         match: { path: 'side', equals: 'right' },
-        count: 1,
         reads: ['message'],
       },
     },
@@ -306,7 +325,7 @@ test('invalid gather configs are rejected by live.json validation', () => {
       },
       typeQueueMax: 0,
     })),
-    /typeQueueMax: expected a positive integer/,
+    /typeQueueMax: not allowed with strategy 'assemble'/,
   );
 });
 
@@ -479,7 +498,7 @@ test('graphRevision changes with spread targets and gather counts', () => {
 
   const changedGather = withBeeConfig(spreadLiveHive(), 'gather', {
     ...(spreadLiveHive().bees['gather']!.config as Record<string, unknown>),
-    typeQueueMax: 9,
+    assembleQueueMax: 9,
   });
   assert.notEqual(
     toCompositionDefinition(changedGather).graphRevision,

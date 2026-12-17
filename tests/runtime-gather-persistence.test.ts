@@ -284,7 +284,7 @@ test('restore fails closed when open groups exceed the per-type queue total', ()
       config: {
         strategy: 'assemble',
         groupBy: 'topic',
-        typeQueueMax: 1,
+        assembleQueueMax: 1,
         types: {
           a: { match: { path: 'role', equals: 'a' }, count: 2, reads: ['message'] },
           b: { match: { path: 'role', equals: 'b' }, count: 1, reads: ['message'] },
@@ -310,7 +310,7 @@ test('restore fails closed when open groups exceed the per-type queue total', ()
       },
     },
   };
-  expectRestoreError(definition, field, /across open groups, over typeQueueMax 1/);
+  expectRestoreError(definition, field, /across open groups, over assembleQueueMax 1/);
 });
 
 test('restore fails closed for an active gather and for gather state on another kind', () => {

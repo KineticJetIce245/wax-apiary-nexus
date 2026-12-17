@@ -171,21 +171,34 @@ export interface SpreadCleaveConfig {
 
 export type SpreadConfig = SpreadCloneConfig | SpreadCleaveConfig;
 
-export interface GatherTypeConfig {
+/** One ordinary gather type: matched by `match` in declaration order. */
+export interface GatherOrdinaryTypeConfig {
+  kind: 'ordinary';
   match: Rule;
-  /** Positive integer; always 1 for batch. */
-  count: number;
+  /** Positive integer required for assemble; absent for batch. */
+  count?: number;
   /** Dot paths projected into a package entry. */
   reads: readonly string[];
+  /** Static values for missing read paths, applied to the projected entry. */
+  fallback?: Readonly<Record<string, JsonValue>>;
 }
 
-/** `assemble` waits until every declared type reaches its count. */
+/** Reserved catch-all type `default`: captures the whole Value unchanged. */
+export interface GatherDefaultTypeConfig {
+  kind: 'default';
+  /** Positive integer assemble per-packet slot max; absent for batch. */
+  count?: number;
+}
+
+export type GatherTypeConfig = GatherOrdinaryTypeConfig | GatherDefaultTypeConfig;
+
+/** `assemble` waits until every declared ordinary type reaches its count. */
 export interface AssembleGatherConfig {
   strategy: 'assemble';
   types: Readonly<Record<string, GatherTypeConfig>>;
   groupBy?: GroupKey;
-  /** Defaults to 256; M19d enforces it. */
-  typeQueueMax: number;
+  /** Positive integer, default 256; bounds incomplete packets (M20b2 runtime). */
+  assembleQueueMax: number;
 }
 
 /** `batch` accumulates until one input matches `batch.signal`. */
@@ -193,6 +206,7 @@ export interface BatchGatherConfig {
   strategy: 'batch';
   batch: { signal: Rule };
   types: Readonly<Record<string, GatherTypeConfig>>;
+  /** Batch-only per-type queue bound, default 256. */
   typeQueueMax: number;
 }
 

@@ -128,7 +128,7 @@ test('importer keeps spread targets in config and fabricates no beelines', () =>
         reads: ['message'],
       },
     },
-    typeQueueMax: 256,
+    assembleQueueMax: 256,
   });
   assert.deepEqual(Object.keys(live.beelines).sort(), [
     'gather-done',

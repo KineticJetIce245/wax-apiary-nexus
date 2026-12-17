@@ -84,7 +84,7 @@ function parseOptionalFallback(
   path: string,
   issues: string[],
 ): Readonly<Record<string, JsonValue>> | undefined | null {
-  return value === undefined ? undefined : parseFallback(value, path, issues);
+  return value === undefined ? undefined : parseStaticFallback(value, path, issues);
 }
 
 function parseOptionalFilter(
@@ -133,7 +133,8 @@ function parsePathList(
   return paths;
 }
 
-function parseFallback(
+/** Parses a static fallback map: read dot paths to JSON values. */
+export function parseStaticFallback(
   value: unknown,
   path: string,
   issues: string[],

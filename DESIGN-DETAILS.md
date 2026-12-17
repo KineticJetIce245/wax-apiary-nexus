@@ -615,9 +615,11 @@ Current implementation (gather baseline origin `ac60d2d`):
 - Host option `maxWaitMs` defaults to **30000 ms** and bounds host observation
   for `settle`/save/dispatch. It is not an execution timeout. Explicit `unload`
   snapshots immediately and does not wait for it. The same setting is exposed
-  as waxd CLI `--max-wait-ms <ms>` (non-negative integer, default 30000) and
-  ControlServer option `maxWaitMs` (implemented M20a3); the host option name
-  `maxWaitMs` is fixed and 0 means no waiting.
+  as waxd CLI `--max-wait-ms <ms>` and ControlServer option `maxWaitMs`
+  (implemented M20a3): a non-negative integer at most **2147483647 ms** (Node's
+  maximum timer delay), default 30000; fractional, unsafe and overflow values
+  are rejected; the host option name `maxWaitMs` is fixed and 0 means no
+  waiting.
 
 ## 8. Guards and approvals
 
@@ -628,8 +630,10 @@ Current implementation (gather baseline origin `ac60d2d`):
   beeId?, sessionId? }`.
 - Guard timeout default is **120000 ms** (120 s; C3/H6/D8), with fixed option
   name `guardTimeoutMs` on waxd/ControlServer/Host/runtime and positive-integer
-  validation. It is exposed as waxd CLI `--guard-timeout-ms <ms>` with default
-  **120000** (implemented M20a3); ControlServer passes the setting to both the
+  validation bounded to at most **2147483647 ms** (Node's maximum timer
+  delay); fractional, unsafe and overflow values are rejected at every layer.
+  It is exposed as waxd CLI `--guard-timeout-ms <ms>` with default **120000**
+  (implemented M20a3); ControlServer passes the setting to both the
   host/runtime and the GuardBroker fallback.
 - The **runtime timeout is the sole effective guard deadline**. The control
   broker's fallback timer has the same default only to protect against a missed
@@ -909,11 +913,13 @@ wax session list|close <sessionId>|sweep
   commands report accepted only (`accepted` or `{ok:true}` with `--json`),
   never outputs or ids.
 - **Waxd timeout options (implemented M20a3; C3/D10):** `--guard-timeout-ms <ms>`
-  exposes positive-integer `guardTimeoutMs` (default **120000**);
-  `--max-wait-ms <ms>` exposes host `maxWaitMs` using the host option's
-  non-negative-integer validation (default **30000**, 0 means no waiting).
-  ControlServer accepts both options and threads them into the host/runtime
-  and the GuardBroker fallback.
+  exposes positive-integer `guardTimeoutMs` (default **120000**, max
+  **2147483647**); `--max-wait-ms <ms>` exposes host `maxWaitMs` using the
+  host option's non-negative-integer validation (default **30000**, max
+  **2147483647**, 0 means no waiting). Fractional, unsafe and overflow values
+  are rejected. ControlServer accepts both options and threads them into the
+  host/runtime and the GuardBroker fallback. `waxd --help` and `waxd -h` print
+  the usage line and exit 0 without starting adapters or a daemon.
 - `--harness` filters/validates adapters, not a per-harness daemon selector.
 - Removed commands (`wax wake`, `wax live wake`, `wax queue`, `wax run`, `wax
   daemon`, `wax status/log/honey/composition/mcp`, etc.) are usage errors exit
@@ -1045,7 +1051,11 @@ Current `field.json` schema v2:
   it restores as before; if no Honey snapshot exists the graph loads with an
   empty field (`restoreHoney: false`). Incompatible existing Honey still fails
   closed; missing `live.json` remains not-found. Honey is optional, not a lazy
-  load precondition.
+  load precondition. `LiveHiveService.honeyForGraph` must match the host's
+  lookup: the service checks existence only to choose restore versus empty,
+  while the host performs restore and flush. Only a concurrent load that
+  already registered the graph is suppressed; post-registration failures
+  propagate.
 - `save`: host settles current work up to `maxWaitMs`, snapshots field and
   scheduler to Honey (if configured), then updates `live.json`; a failed flush
   leaves memory intact. Does not persist last output or adapter queue.
@@ -1153,9 +1163,9 @@ Until replaced:
 | Gather `assembleQueueMax` | Positive integer, default 256; incomplete packets/groups across all keys for that gather; overflow typed `GatherInputError` log + drop | Planned M20 B2 |
 | Tombstones | Current 64 closed keyed groups / 1 h | Removed by approval D5; `schemaVersion` stays 2, writer emits none, legacy entries ignored; Planned M20 |
 | Receptor overflow | Current default `reject`; `block` default timeout 30 s, FIFO waiting | Current implementation; final defaults/order D6/D7 TBD |
-| Guard timeout | Option `guardTimeoutMs`, default 120000 ms; waxd CLI `--guard-timeout-ms`; runtime sole deadline, broker fallback only | Default/semantics C3/H6 approved; CLI/config exposure implemented M20a3 |
+| Guard timeout | Option `guardTimeoutMs`, positive integer, default 120000 ms, max 2147483647 ms; waxd CLI `--guard-timeout-ms`; runtime sole deadline, broker fallback only | Default/semantics C3/H6 approved; CLI/config exposure implemented M20a3 |
 | Idle LiveHive TTL | 30 min with Honey configured, configurable; 0 = disabled; pending Guard blocks unload | Approved D9 |
-| Host `maxWaitMs` | Default 30000 ms; waxd CLI `--max-wait-ms` (non-negative integer, 0 = no waiting); observation bound for settle/save/dispatch | Approved D10; implemented M20a3 |
+| Host `maxWaitMs` | Default 30000 ms; waxd CLI `--max-wait-ms` (non-negative integer, max 2147483647 ms, 0 = no waiting); observation bound for settle/save/dispatch | Approved D10; implemented M20a3 |
 | Waxd state root | `~/.wax` | Approved D11 |
 | Waxd daemon dir | `~/.wax/waxd` | Approved D11 |
 | Waxd apiary | `default` | Approved D11 |
@@ -1229,7 +1239,7 @@ not an optional cleanup:
 - [x] `live.json` `runtime.minIntervalMs` default 500, per-Bee `minIntervalMs`,
   and `runtime.queueMax` default 1024 (M20 A1/A3).
 - [x] Guard timeout `--guard-timeout-ms` default 120000 and host
-  `--max-wait-ms` default 30000 (M20a3 C3/D10).
+  `--max-wait-ms` default 30000, both bounded at 2147483647 ms (M20a3 C3/D10).
 - [ ] `fresh_once` lazy creation -> write `bindings[nodeId] = sessionId` into
   `live.json` after first successful trigger, stop reading/writing
   `graph-bindings.json` and leave the old file untouched; remove busy checks

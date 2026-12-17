@@ -16,7 +16,7 @@ import {
   HiveTemplateStoreError,
 } from '../src/b/hive-template.js';
 import type { LiveHive } from '../src/b/types.js';
-import { parseLiveHive } from '../src/b/validation.js';
+import { parseHiveTemplate, parseLiveHive } from '../src/b/validation.js';
 import { simpleLiveHive, simpleTemplate } from './support/b-object-fixtures.js';
 
 function tempDir(): string {
@@ -263,4 +263,20 @@ test('HiveTemplateStore rejects unsafe ids, corrupt files and unknown defaults',
   };
   assert.throws(() => store.save(unknownDefault), /unknown bee/);
   assert.throws(() => store.load('ghost'), HiveTemplateStoreError);
+});
+
+test('live and template schedules reject inherited-name targets', () => {
+  const live = simpleLiveHive();
+  const template = simpleTemplate();
+  for (const targetBee of ['constructor', 'toString', '__proto__']) {
+    const schedule = { scheduleId: 'inherited', targetBee, everyMs: 1_000 };
+    assert.throws(
+      () => parseLiveHive({ ...live, schedules: [schedule] }),
+      /unknown bee/,
+    );
+    assert.throws(
+      () => parseHiveTemplate({ ...template, schedules: [schedule] }),
+      /unknown bee/,
+    );
+  }
 });

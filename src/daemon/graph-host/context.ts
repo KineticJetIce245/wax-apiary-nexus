@@ -14,6 +14,8 @@ import {
   type LiveGraph,
 } from './types.js';
 
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
 export type UnloadHandler = (graphId: LiveHiveId, live: LiveGraph) => Promise<void>;
 
 /**
@@ -64,7 +66,7 @@ export class LiveHiveHostContext {
       throw new TypeError('sleep must be a function');
     }
     this.maxWaitMs = options.maxWaitMs ?? 30_000;
-    assertNonNegativeInteger(this.maxWaitMs, 'maxWaitMs');
+    assertTimerDelay(this.maxWaitMs, 'maxWaitMs');
     this.onGuard = options.onGuard;
     if (this.onGuard !== undefined && typeof this.onGuard !== 'function') {
       throw new TypeError('onGuard must be a function');
@@ -190,6 +192,14 @@ export function assertNonNegativeInteger(value: number, name: string): void {
   }
 }
 
+function assertTimerDelay(value: number, name: string): void {
+  if (!Number.isInteger(value) || value < 0 || value > MAX_TIMER_DELAY_MS) {
+    throw new TypeError(
+      `${name} must be a non-negative integer no greater than ${MAX_TIMER_DELAY_MS}`,
+    );
+  }
+}
+
 function readBooleanOption(
   value: boolean | undefined,
   name: string,
@@ -206,8 +216,13 @@ function positiveIntegerOption(
   value: number | undefined,
   name: string,
 ): number | undefined {
-  if (value !== undefined && (!Number.isInteger(value) || value <= 0)) {
-    throw new TypeError(`${name} must be a positive integer`);
+  if (
+    value !== undefined &&
+    (!Number.isInteger(value) || value <= 0 || value > MAX_TIMER_DELAY_MS)
+  ) {
+    throw new TypeError(
+      `${name} must be a positive integer no greater than ${MAX_TIMER_DELAY_MS}`,
+    );
   }
   return value;
 }

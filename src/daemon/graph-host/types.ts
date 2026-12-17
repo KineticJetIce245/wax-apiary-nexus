@@ -24,7 +24,10 @@ export interface LiveHiveHostOptions {
    * failure is reported as metadata and never changes residency.
    */
   readonly catalog?: LiveHiveCatalog;
-  /** Native guard timeout, shared with the control broker; default 120s. */
+  /**
+   * Native guard timeout, shared with the control broker; positive integer,
+   * default 120s, max 2147483647 ms.
+   */
   readonly guardTimeoutMs?: number;
   /** Test seam for scheduler timers. */
   readonly schedulerTimers?: SchedulerTimers;
@@ -60,9 +63,10 @@ export interface LiveHiveHostOptions {
   readonly sleep?: (ms: number) => Promise<void>;
   /**
    * Host quiet-observation budget for `settle`, save and dispatch release;
-   * default 30_000. Non-negative integer; 0 means no waiting. It is not an
-   * execution budget, never cancels or drops a value, and explicit unload does
-   * not wait on it (unload snapshots and detaches immediately).
+   * default 30_000. Non-negative integer at most 2_147_483_647 ms; 0 means no
+   * waiting. It is not an execution budget, never cancels or drops a value,
+   * and explicit unload does not wait on it (unload snapshots and detaches
+   * immediately).
    */
   readonly maxWaitMs?: number;
   /**

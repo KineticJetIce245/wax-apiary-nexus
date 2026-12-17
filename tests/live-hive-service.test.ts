@@ -408,3 +408,21 @@ test('lazy-load still fails closed for an existing incompatible Honey snapshot',
   await assert.rejects(harness.service.trigger(id, 'only', 'x'), /Failed to load Honey/);
   assert.equal(harness.host.statusOf(id), undefined);
 });
+
+test('post-registration failure in the no-Honey lazy path propagates', async (t) => {
+  const harness = setup(t);
+  const live = await boundLive(harness);
+  const id = 'sync-fail';
+  new LiveHiveStore(join(harness.root, 'lives', id, 'live.json')).save({ ...live, liveId: id });
+  const repository = (
+    harness.service as unknown as {
+      repository: { saveLive(live: LiveHive): void };
+    }
+  ).repository;
+  repository.saveLive = () => {
+    throw new Error('sync bindings failed');
+  };
+
+  await assert.rejects(harness.service.trigger(id, 'draft', 'first'), /sync bindings failed/);
+  assert.notEqual(harness.host.statusOf(id), undefined);
+});

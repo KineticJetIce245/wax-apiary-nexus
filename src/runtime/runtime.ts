@@ -68,6 +68,7 @@ export interface RuntimeOptions {
 }
 
 const DEFAULT_GUARD_TIMEOUT_MS = 120_000;
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
 /** Default pacing timer: the handle is unref'd so a test process can exit. */
 function defaultSleep(ms: number): Promise<void> {
@@ -287,8 +288,14 @@ export class PheromoneRuntime {
 
 function readGuardTimeout(options: RuntimeOptions): number {
   const guardTimeoutMs = options.guardTimeoutMs ?? DEFAULT_GUARD_TIMEOUT_MS;
-  if (!Number.isFinite(guardTimeoutMs) || guardTimeoutMs <= 0) {
-    throw new TypeError('options.guardTimeoutMs must be a positive number');
+  if (
+    !Number.isInteger(guardTimeoutMs) ||
+    guardTimeoutMs <= 0 ||
+    guardTimeoutMs > MAX_TIMER_DELAY_MS
+  ) {
+    throw new TypeError(
+      `options.guardTimeoutMs must be a positive integer no greater than ${MAX_TIMER_DELAY_MS}`,
+    );
   }
   return guardTimeoutMs;
 }

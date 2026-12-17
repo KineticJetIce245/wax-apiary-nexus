@@ -152,3 +152,24 @@ test('a throwing expiry hook still cancels the guard', async () => {
   assert.deepEqual(decisions, ['cancelled']);
   assert.equal(runtime.snapshot().nodes['start']?.hover, undefined);
 });
+
+test('runtime guardTimeoutMs is a bounded positive integer', () => {
+  const { executor } = guardExecutor();
+  const base = { executeForager: executor, now: () => START };
+  assert.doesNotThrow(
+    () => new PheromoneRuntime(guardComposition(), { ...base, guardTimeoutMs: 2_147_483_647 }),
+  );
+  for (const guardTimeoutMs of [
+    0,
+    -1,
+    1.5,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    2_147_483_648,
+  ]) {
+    assert.throws(
+      () => new PheromoneRuntime(guardComposition(), { ...base, guardTimeoutMs }),
+      /guardTimeoutMs must be a positive integer/,
+    );
+  }
+});

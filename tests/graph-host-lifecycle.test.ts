@@ -611,3 +611,24 @@ test('an idle sweep retains a fresh_once session and the reload still reuses it'
   assert.equal(second.rest, true);
   assert.deepEqual(promptsFor(env.adapter, 'native-1'), ['run one', 'run two']);
 });
+
+test('host rejects timer options outside the Node timer delay bound', () => {
+  const env = makeEnv();
+  const base = { registry: env.registry };
+  assert.doesNotThrow(() =>
+    new LiveHiveHost({ ...base, guardTimeoutMs: 2_147_483_647, maxWaitMs: 2_147_483_647 }),
+  );
+  for (const options of [
+    { guardTimeoutMs: 0 },
+    { guardTimeoutMs: 1.5 },
+    { guardTimeoutMs: 2_147_483_648 },
+    { maxWaitMs: -1 },
+    { maxWaitMs: 1.5 },
+    { maxWaitMs: 2_147_483_648 },
+  ]) {
+    assert.throws(
+      () => new LiveHiveHost({ ...base, ...options }),
+      /must be a (positive|non-negative) integer/,
+    );
+  }
+});

@@ -416,11 +416,12 @@ Beeline = { beelineId, fromBee, toBee,
 - A native approval is a runtime Guard hover. Runtime deadline is the only
   effective approval deadline; broker fallback timer only protects missed
   notification. Option name is `guardTimeoutMs` on waxd/ControlServer/Host/
-  runtime, default **120000 ms**, positive integer; waxd CLI exposes
-  `--guard-timeout-ms <ms>` (implemented M20a3) and its value feeds the runtime
-  and broker fallback. Expiry resolves cancelled+expired and uses normal
-  cancel path with `approval-timeout`. Guard needs later review for error
-  handling.
+  runtime, default **120000 ms**, positive integer at most **2147483647 ms**
+  (Node's maximum timer delay); fractional, unsafe and overflow values are
+  rejected. Waxd CLI exposes `--guard-timeout-ms <ms>` (implemented M20a3) and
+  its value feeds the runtime and broker fallback. Expiry resolves
+  cancelled+expired and uses normal cancel path with `approval-timeout`. Guard
+  needs later review for error handling.
 - Guard decision behavior (approved): unknown id 404; expired decision 409
   `guard-expired`; already settled 409 `conflict`; shutdown cancels all; no
   handler/exception defaults `reject_once` if offered else `cancelled`; never
@@ -464,7 +465,8 @@ Beeline = { beelineId, fromBee, toBee,
   budget; returns at bound without cancel/drop/replay; without bound ignores
   future pacing. Host option `maxWaitMs` default **30000 ms** (D10); CLI
   exposure is waxd `--max-wait-ms <ms>` (non-negative integer, default 30000,
-  0 = no waiting) and ControlServer option `maxWaitMs` (implemented M20a3). It
+  max **2147483647 ms**, 0 = no waiting) and ControlServer option `maxWaitMs`
+  (implemented M20a3); fractional, unsafe and overflow values are rejected. It
   bounds observation only, not execution.
 - `field.json` is snapshot, not event log; contains no run/trace record and no
   lastOutput cache. Restored active waits for its native result and is not
@@ -649,7 +651,10 @@ wax session list|close <sessionId>|sweep
   60 s; all configurable. `--guard-timeout-ms <ms>` is a positive integer
   defaulting to 120000 (`guardTimeoutMs`); `--max-wait-ms <ms>` is a
   non-negative integer defaulting to 30000 (host `maxWaitMs`, 0 = no waiting).
-  Both are implemented (M20a3) and ControlServer accepts the matching options.
+  Both are implemented (M20a3), bounded to at most **2147483647 ms** (Node's
+  maximum timer delay; fractional, unsafe and overflow values rejected), and
+  ControlServer accepts the matching options. `waxd --help` / `-h` prints the
+  usage line and exits 0 without starting adapters or a daemon.
 - **Temporary input surface (H9):** `--input` string -> `{message}`;
   `--input-json`/`--input-file` parse one JSON object as Value; these two are
   mutually exclusive and cannot combine with `--input` or positional dispatch

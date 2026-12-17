@@ -25,6 +25,7 @@ import {
   requireConfigString,
   validateMaxBodyBytes,
   validateNonNegativeInteger,
+  validateNonNegativeTimerDelay,
   validatePort,
   validatePositiveInteger,
 } from './validation.js';
@@ -208,7 +209,7 @@ function validateTimeouts(options: ControlServerOptions): {
       options.guardTimeoutMs ?? DEFAULT_GUARD_TIMEOUT_MS,
       'guardTimeoutMs',
     ),
-    maxWaitMs: validateNonNegativeInteger(
+    maxWaitMs: validateNonNegativeTimerDelay(
       options.maxWaitMs ?? DEFAULT_MAX_WAIT_MS,
       'maxWaitMs',
     ),

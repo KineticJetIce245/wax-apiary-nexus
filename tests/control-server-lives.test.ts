@@ -515,12 +515,22 @@ test('B routes reject bad bodies and unknown live ids with stable errors', async
   assert.equal(unknownTemplate.status, 404);
 });
 
-test('ControlServer validates maxWaitMs as a non-negative integer option', () => {
+test('ControlServer validates timer options as bounded integers', () => {
   const env = makeEnv();
-  for (const maxWaitMs of [-1, 1.5, Number.NaN]) {
+  assert.doesNotThrow(() => makeServer(env, {
+    guardTimeoutMs: 2_147_483_647,
+    maxWaitMs: 2_147_483_647,
+  }));
+  for (const maxWaitMs of [-1, 1.5, Number.NaN, 2_147_483_648]) {
     assert.throws(
       () => makeServer(env, { maxWaitMs }),
       /maxWaitMs must be a non-negative integer/,
+    );
+  }
+  for (const guardTimeoutMs of [0, -1, 1.5, Number.NaN, 2_147_483_648]) {
+    assert.throws(
+      () => makeServer(env, { guardTimeoutMs }),
+      /guardTimeoutMs must be a positive integer/,
     );
   }
 });

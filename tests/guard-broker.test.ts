@@ -178,3 +178,13 @@ test('a duplicate pending request is refused instead of replaced', () => {
   assert.throws(() => broker.request(request('duplicate')), /already pending/);
   broker.cancelAll();
 });
+
+test('broker rejects timeoutMs outside the Node timer delay bound', () => {
+  assert.doesNotThrow(() => new GuardBroker({ timeoutMs: 2_147_483_647 }));
+  for (const timeoutMs of [0, -1, 1.5, 2_147_483_648]) {
+    assert.throws(
+      () => new GuardBroker({ timeoutMs }),
+      /timeoutMs must be a positive integer/,
+    );
+  }
+});

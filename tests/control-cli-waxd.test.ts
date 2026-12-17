@@ -666,3 +666,42 @@ test('parseWaxdArgs parses timeout options and rejects invalid values', () => {
     );
   }
 });
+
+test('parseWaxdArgs enforces Node timer bounds for timeout options', () => {
+  const max = parseWaxdArgs([
+    '--harness',
+    'codex',
+    '--guard-timeout-ms',
+    '2147483647',
+    '--max-wait-ms',
+    '2147483647',
+  ]);
+  assert.equal(max.guardTimeoutMs, 2_147_483_647);
+  assert.equal(max.maxWaitMs, 2_147_483_647);
+  for (const value of ['2147483648', '1.5']) {
+    assertUsage(() =>
+      parseWaxdArgs(['--harness', 'codex', '--guard-timeout-ms', value]),
+    );
+    assertUsage(() =>
+      parseWaxdArgs(['--harness', 'codex', '--max-wait-ms', value]),
+    );
+  }
+});
+
+test('waxd --help and -h print usage without starting a daemon', async () => {
+  for (const argv of [['--help'], ['-h'], ['waxd', '--help'], ['waxd', '-h']]) {
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const code = await runWaxdCli(argv, {
+      stdout: (line) => stdout.push(line),
+      stderr: (line) => stderr.push(line),
+      installSignalHandlers: false,
+    });
+    assert.equal(code, 0);
+    assert.equal(stderr.length, 0);
+    assert.equal(stdout.length, 1);
+    assert.match(stdout[0] ?? '', /usage: waxd /);
+    assert.match(stdout[0] ?? '', /--guard-timeout-ms/);
+    assert.match(stdout[0] ?? '', /--max-wait-ms/);
+  }
+});

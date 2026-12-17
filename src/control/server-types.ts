@@ -52,11 +52,11 @@ export interface ControlServerOptions {
   readonly graphSweepIntervalMs?: number;
   /** Optional durable LiveHive identity index used by host reads. */
   readonly catalog?: LiveHiveCatalog;
-  /** Native guard decision timeout; defaults to 120s. */
+  /** Native guard decision timeout; positive integer, default 120s, max 2147483647 ms. */
   readonly guardTimeoutMs?: number;
   /**
    * Host quiet-observation budget for settle/save/dispatch; non-negative
-   * integer, default 30_000 ms. 0 means no waiting.
+   * integer, default 30_000 ms, max 2147483647 ms. 0 means no waiting.
    */
   readonly maxWaitMs?: number;
   /** Root for `<livesRoot>/<liveId>/live.json`; defaults under stateRoot. */

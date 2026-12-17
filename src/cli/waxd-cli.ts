@@ -99,6 +99,7 @@ const DEFAULT_SESSION_TTL_MS = 7_200_000;
 const DEFAULT_SESSION_SWEEP_INTERVAL_MS = 60_000;
 const DEFAULT_GUARD_TIMEOUT_MS = 120_000;
 const DEFAULT_MAX_WAIT_MS = 30_000;
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
 export function parseWaxdArgs(
   argv: readonly string[],
@@ -221,7 +222,7 @@ function parseWaxdLimits(flags: ReadonlyMap<string, string>): WaxdLimitOptions {
   const maxWaitMs =
     rawMaxWaitMs === undefined
       ? DEFAULT_MAX_WAIT_MS
-      : parseNonNegativeInteger(rawMaxWaitMs, '--max-wait-ms');
+      : parseNonNegativeTimerMs(rawMaxWaitMs, '--max-wait-ms');
   return { sessionTtlMs, sessionSweepIntervalMs, guardTimeoutMs, maxWaitMs };
 }
 
@@ -267,12 +268,23 @@ function parseNonNegativeInteger(raw: string, flag: string): number {
 }
 
 function parsePositiveInteger(raw: string, flag: string): number {
+  const message = `${flag} must be a positive integer no greater than ${MAX_TIMER_DELAY_MS}`;
   if (!/^[0-9]+$/.test(raw)) {
-    throw new CliUsageError(`${flag} must be a positive integer`);
+    throw new CliUsageError(message);
   }
   const value = Number(raw);
-  if (!Number.isSafeInteger(value) || value <= 0) {
-    throw new CliUsageError(`${flag} must be a positive integer`);
+  if (!Number.isSafeInteger(value) || value <= 0 || value > MAX_TIMER_DELAY_MS) {
+    throw new CliUsageError(message);
+  }
+  return value;
+}
+
+function parseNonNegativeTimerMs(raw: string, flag: string): number {
+  const value = parseNonNegativeInteger(raw, flag);
+  if (value > MAX_TIMER_DELAY_MS) {
+    throw new CliUsageError(
+      `${flag} must be a non-negative integer no greater than ${MAX_TIMER_DELAY_MS}`,
+    );
   }
   return value;
 }
@@ -306,6 +318,10 @@ export async function runWaxdCli(
 ): Promise<number> {
   const out = deps.stdout ?? ((line: string) => process.stdout.write(`${line}\n`));
   const err = deps.stderr ?? ((line: string) => process.stderr.write(`${line}\n`));
+  if (isWaxdHelpRequest(argv)) {
+    out(WAXD_USAGE);
+    return 0;
+  }
   let command: WaxdCommand;
   try {
     command = parseWaxdArgs(argv, deps.env);
@@ -316,24 +332,7 @@ export async function runWaxdCli(
     }
     throw error;
   }
-  const controller = new AbortController();
-  const onSignal = (): void => {
-    controller.abort();
-  };
-  const onExternalAbort = (): void => {
-    controller.abort();
-  };
-  if (deps.signal !== undefined) {
-    if (deps.signal.aborted) {
-      controller.abort();
-    } else {
-      deps.signal.addEventListener('abort', onExternalAbort, { once: true });
-    }
-  }
-  if (deps.installSignalHandlers !== false) {
-    process.once('SIGINT', onSignal);
-    process.once('SIGTERM', onSignal);
-  }
+  const { controller, cleanup } = startWaxdCancellation(deps);
 
   const createAdapter = deps.createAdapter ?? createDefaultAdapter;
   const pool = new AdapterPool({
@@ -423,10 +422,46 @@ export async function runWaxdCli(
     err(`error: ${oneLine(messageOf(error))}`);
     return 1;
   } finally {
-    process.removeListener('SIGINT', onSignal);
-    process.removeListener('SIGTERM', onSignal);
-    deps.signal?.removeEventListener('abort', onExternalAbort);
+    cleanup();
   }
+}
+
+function isWaxdHelpRequest(argv: readonly string[]): boolean {
+  return argv.includes('--help') || argv.includes('-h');
+}
+
+interface WaxdCancellation {
+  readonly controller: AbortController;
+  readonly cleanup: () => void;
+}
+
+function startWaxdCancellation(deps: WaxdDependencies): WaxdCancellation {
+  const controller = new AbortController();
+  const onSignal = (): void => {
+    controller.abort();
+  };
+  const onExternalAbort = (): void => {
+    controller.abort();
+  };
+  if (deps.signal !== undefined) {
+    if (deps.signal.aborted) {
+      controller.abort();
+    } else {
+      deps.signal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+  if (deps.installSignalHandlers !== false) {
+    process.once('SIGINT', onSignal);
+    process.once('SIGTERM', onSignal);
+  }
+  return {
+    controller,
+    cleanup: () => {
+      process.removeListener('SIGINT', onSignal);
+      process.removeListener('SIGTERM', onSignal);
+      deps.signal?.removeEventListener('abort', onExternalAbort);
+    },
+  };
 }
 
 function waitForAbort(signal: AbortSignal): Promise<void> {

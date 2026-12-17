@@ -113,8 +113,8 @@
       "parameters": 2
     },
     "src/cli/waxd-cli.ts::function runWaxdCli": {
-      "lines": 128,
-      "cyclomatic": 13,
+      "lines": 113,
+      "cyclomatic": 11,
       "nesting": 2,
       "parameters": 2
     },

@@ -77,8 +77,7 @@ function requireTarget(
   if (target === undefined) {
     return undefined;
   }
-  const bee = bees[target];
-  if (bee === undefined) {
+  if (!Object.hasOwn(bees, target)) {
     issues.push(`${path}: unknown bee '${target}'`);
     return undefined;
   }

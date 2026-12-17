@@ -1,6 +1,7 @@
 import type { GuardDecision, GuardRequest } from '../runtime/index.js';
 
 export const DEFAULT_GUARD_TIMEOUT_MS = 120_000;
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
 export interface PendingGuardSummary {
   readonly requestId: string;
@@ -182,8 +183,10 @@ function attributionOf(
 }
 
 function positiveInteger(value: number, name: string): number {
-  if (!Number.isInteger(value) || value <= 0) {
-    throw new TypeError(`${name} must be a positive integer`);
+  if (!Number.isInteger(value) || value <= 0 || value > MAX_TIMER_DELAY_MS) {
+    throw new TypeError(
+      `${name} must be a positive integer no greater than ${MAX_TIMER_DELAY_MS}`,
+    );
   }
   return value;
 }

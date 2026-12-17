@@ -1,5 +1,9 @@
 import type { ForagerBinding, GraphBindings } from '../graph/binding.js';
-import type { LiveHiveHost, LiveHiveStatus } from '../daemon/graph-host.js';
+import {
+  LiveHiveHostLoadError,
+  type LiveHiveHost,
+  type LiveHiveStatus,
+} from '../daemon/graph-host.js';
 import type { Project } from '../project/kernel.js';
 import type { Value } from '../runtime/index.js';
 import { assertValue } from '../runtime/index.js';
@@ -27,7 +31,8 @@ export interface LiveHiveServiceOptions {
   readonly defaultHarness?: string;
   /**
    * Durable snapshot lookup. Delivery lazy-load restores this snapshot when it
-   * exists and otherwise starts an empty field.
+   * exists and otherwise starts an empty field. It must match the host's
+   * lookup: the service reads only existence, while the host restores/flushes.
    */
   readonly honeyForGraph?: (liveId: string) => HoneyStore;
 }
@@ -314,9 +319,13 @@ async function ensureLoaded(
   try {
     await load(liveId, restoreHoney);
   } catch (error) {
-    // A concurrent delivery may have loaded it first; only a still-unloaded id
-    // is a real lazy-load failure.
-    if (host.statusOf(liveId) === undefined) {
+    // Only another delivery winning the load is suppressed. A failure after
+    // this load registered the graph (for example syncBindings) must surface.
+    const wonConcurrently =
+      error instanceof LiveHiveHostLoadError &&
+      error.message === `Graph is already loaded: ${liveId}` &&
+      host.statusOf(liveId) !== undefined;
+    if (!wonConcurrently) {
       throw error;
     }
   }

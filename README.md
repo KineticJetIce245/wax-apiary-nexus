@@ -125,10 +125,11 @@ configurable `worker.config.outputLimitBytes` (default 65536 bytes) are
 implemented (M20a2). M20a3 implements schedules targeting any Bee including
 control Bees (C1), waxd `--guard-timeout-ms` (default 120000) and
 `--max-wait-ms` (default 30000) with matching ControlServer/host options
-(C3/D10), and trigger/answer lazy-load whenever only `live.json` exists with
-Honey optional (H10). The following approved directions and resolved design
-details are **not yet implemented**; DESIGN-DETAILS records their exact status
-and planned slice where assigned:
+(both bounded by Node's 2147483647 ms timer limit; C3/D10), and trigger/answer
+lazy-load whenever only `live.json` exists with Honey optional (H10).
+`waxd --help`/`-h` prints usage without starting adapters. The following
+approved directions and resolved design details are **not yet implemented**;
+DESIGN-DETAILS records their exact status and planned slice where assigned:
 
 - attachment handling delegated to adapters, with normalized
   `{ path: string | null; mediaType?: string }` hints passed through and

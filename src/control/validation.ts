@@ -1,6 +1,7 @@
 import type { GuardDecision } from '../runtime/index.js';
 import {
   MAX_ID_LENGTH,
+  MAX_TIMER_DELAY_MS,
   MAX_TOKEN_LENGTH,
 } from './server-constants.js';
 import {
@@ -94,8 +95,29 @@ export function validateNonNegativeInteger(value: unknown, field: string): numbe
 }
 
 export function validatePositiveInteger(value: unknown, field: string): number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
-    throw new TypeError(`${field} must be a positive integer`);
+  if (
+    typeof value !== 'number' ||
+    !Number.isSafeInteger(value) ||
+    value <= 0 ||
+    value > MAX_TIMER_DELAY_MS
+  ) {
+    throw new TypeError(
+      `${field} must be a positive integer no greater than ${MAX_TIMER_DELAY_MS}`,
+    );
+  }
+  return value;
+}
+
+export function validateNonNegativeTimerDelay(value: unknown, field: string): number {
+  if (
+    typeof value !== 'number' ||
+    !Number.isSafeInteger(value) ||
+    value < 0 ||
+    value > MAX_TIMER_DELAY_MS
+  ) {
+    throw new TypeError(
+      `${field} must be a non-negative integer no greater than ${MAX_TIMER_DELAY_MS}`,
+    );
   }
   return value;
 }

@@ -1,11 +1,12 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { realpathSync, statSync } from 'node:fs';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { resolve } from 'node:path';
 
 import type { WorkerConfig } from './types.js';
 
-/** Contract defaults: one minute, 64 KiB per stream. */
+/** Contract defaults: one minute, 64 KiB per stream (overridable). */
 export const DEFAULT_WORKER_TIMEOUT_MS = 60_000;
+/** Default per-stream output limit; `WorkerConfig.outputLimitBytes` overrides it. */
 export const MAX_WORKER_OUTPUT_BYTES = 64 * 1024;
 
 /** How long a killed process may take to emit `close` before we give up. */
@@ -14,16 +15,9 @@ const TASKKILL_TIMEOUT_MS = 2_000;
 
 export type WorkerFailureCode = 'cwd' | 'spawn' | 'timeout' | 'output-cap' | 'exit';
 
-export type WorkerCwdErrorCode =
-  | 'project-unavailable'
-  | 'invalid'
-  | 'parent'
-  | 'outside'
-  | 'missing'
-  | 'symlink'
-  | 'not-directory';
+export type WorkerCwdErrorCode = 'invalid' | 'unavailable' | 'missing' | 'not-directory';
 
-/** A cwd that cannot be proven to stay inside the registered project. */
+/** A cwd that is invalid or cannot be used as a working directory. */
 export class WorkerCwdError extends Error {
   constructor(
     message: string,
@@ -49,9 +43,9 @@ interface WorkerExecutionErrorInit {
 }
 
 /**
- * A failed worker activation. The bounded (at most 64 KiB) stderr is available
- * to the caller as metadata; it is never the Value and is never written to the
- * composition log, which carries byte counts instead.
+ * A failed worker activation. Stderr, bounded by the configured per-stream cap,
+ * is available to the caller as metadata; it is never the Value and is never
+ * written to the composition log, which carries byte counts instead.
  */
 export class WorkerExecutionError extends Error {
   readonly code: WorkerFailureCode;
@@ -104,74 +98,29 @@ export function workerExitError(result: WorkerResult): WorkerExecutionError {
 }
 
 /**
- * Resolves the worker cwd inside the real project directory.
+ * Resolves any usable directory as the worker cwd.
  *
- * Containment is checked twice: lexically after `resolve`, then again after
- * `realpath`, so a symlinked path cannot escape the project. `..` segments are
- * rejected outright even when they would resolve back inside.
+ * Relative paths resolve against the process working directory; absolute
+ * paths, `..` segments and symlinks are allowed. Only empty/NUL paths are
+ * rejected lexically; existence and directory type are checked with normal OS
+ * errors wrapped as `WorkerCwdError`.
  */
-export function resolveWorkerCwd(projectDirectory: string, cwd: string): string {
-  let projectReal: string;
-  try {
-    projectReal = realpathSync.native(projectDirectory);
-  } catch (error) {
-    throw new WorkerCwdError(
-      `project directory '${projectDirectory}' is unavailable`,
-      'project-unavailable',
-      { cause: error },
-    );
-  }
-
-  let projectStats;
-  try {
-    projectStats = statSync(projectReal);
-  } catch (error) {
-    throw new WorkerCwdError(
-      `project directory '${projectDirectory}' is unavailable`,
-      'project-unavailable',
-      { cause: error },
-    );
-  }
-  if (!projectStats.isDirectory()) {
-    throw new WorkerCwdError(
-      `project path '${projectDirectory}' is not a directory`,
-      'project-unavailable',
-    );
-  }
-
+export function resolveWorkerCwd(cwd: string): string {
   if (cwd === '' || cwd.includes('\0')) {
     throw new WorkerCwdError(`worker cwd '${cwd}' is not a valid path`, 'invalid');
   }
-  if (hasParentSegment(cwd)) {
-    throw new WorkerCwdError(`worker cwd '${cwd}' must not contain '..'`, 'parent');
-  }
-
-  const candidate = isAbsolute(cwd) ? resolve(cwd) : resolve(projectReal, cwd);
-  if (!isInside(projectReal, candidate)) {
-    throw new WorkerCwdError(
-      `worker cwd '${cwd}' resolves outside the project directory`,
-      'outside',
-    );
-  }
-
   let candidateReal: string;
   try {
-    candidateReal = realpathSync.native(candidate);
+    candidateReal = realpathSync.native(resolve(cwd));
   } catch (error) {
-    throw new WorkerCwdError(`worker cwd '${cwd}' does not exist`, 'missing', { cause: error });
-  }
-  if (!isInside(projectReal, candidateReal)) {
-    throw new WorkerCwdError(
-      `worker cwd '${cwd}' escapes the project directory through a symlink`,
-      'symlink',
-    );
+    throw wrapWorkerCwdError(cwd, error);
   }
 
   let candidateStats;
   try {
     candidateStats = statSync(candidateReal);
   } catch (error) {
-    throw new WorkerCwdError(`worker cwd '${cwd}' does not exist`, 'missing', { cause: error });
+    throw wrapWorkerCwdError(cwd, error);
   }
   if (!candidateStats.isDirectory()) {
     throw new WorkerCwdError(`worker cwd '${cwd}' is not a directory`, 'not-directory');
@@ -180,23 +129,32 @@ export function resolveWorkerCwd(projectDirectory: string, cwd: string): string 
   return candidateReal;
 }
 
+function wrapWorkerCwdError(cwd: string, error: unknown): WorkerCwdError {
+  const code = (error as NodeJS.ErrnoException).code;
+  if (code === 'ENOENT' || code === 'ENOTDIR') {
+    return new WorkerCwdError(`worker cwd '${cwd}' does not exist`, 'missing', { cause: error });
+  }
+  return new WorkerCwdError(`worker cwd '${cwd}' is unavailable`, 'unavailable', {
+    cause: error,
+  });
+}
+
 /**
  * Runs one argv worker to completion.
  *
  * The runtime awaits this promise; there is no `HoverSpec.kind = 'worker'`.
- * Both streams are bounded at 64 KiB, the timeout and output caps kill the
- * process tree, and a non-zero exit is returned (the caller decides whether it
- * is a failure or a false Condition branch).
+ * Both streams are bounded by `config.outputLimitBytes` (default 64 KiB), the
+ * timeout and output caps kill the process tree, and a non-zero exit is
+ * returned (the caller decides whether it is a failure or a false Condition
+ * branch).
  */
-export async function runWorker(
-  config: WorkerConfig,
-  projectDirectory: string,
-): Promise<WorkerResult> {
+export async function runWorker(config: WorkerConfig): Promise<WorkerResult> {
   const startedAt = Date.now();
+  const outputLimitBytes = workerOutputLimit(config);
 
   let cwd: string;
   try {
-    cwd = resolveWorkerCwd(projectDirectory, config.cwd);
+    cwd = resolveWorkerCwd(config.cwd);
   } catch (error) {
     throw new WorkerExecutionError({
       code: 'cwd',
@@ -284,12 +242,12 @@ export async function runWorker(
       } else {
         stderrBytes = nextBytes;
       }
-      if (nextBytes > MAX_WORKER_OUTPUT_BYTES) {
+      if (nextBytes > outputLimitBytes) {
         fail(
           new WorkerExecutionError({
             code: 'output-cap',
             program: config.command,
-            message: `worker '${config.command}' exceeded the ${String(MAX_WORKER_OUTPUT_BYTES)} byte ${stream} cap`,
+            message: `worker '${config.command}' exceeded the ${String(outputLimitBytes)} byte ${stream} cap`,
             durationMs: Date.now() - startedAt,
             stdoutBytes,
             stderrBytes,
@@ -395,20 +353,12 @@ export async function runWorker(
   });
 }
 
+function workerOutputLimit(config: WorkerConfig): number {
+  return config.outputLimitBytes ?? MAX_WORKER_OUTPUT_BYTES;
+}
+
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function hasParentSegment(cwd: string): boolean {
-  const segments = process.platform === 'win32' ? cwd.split(/[\\/]+/) : cwd.split('/');
-  return segments.includes('..');
-}
-
-function isInside(root: string, candidate: string): boolean {
-  const normalizedRoot = process.platform === 'win32' ? root.toLowerCase() : root;
-  const normalizedCandidate = process.platform === 'win32' ? candidate.toLowerCase() : candidate;
-  const rel = relative(normalizedRoot, normalizedCandidate);
-  return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`));
 }
 
 /** Kill the whole process tree; waiting for taskkill avoids orphaned children. */

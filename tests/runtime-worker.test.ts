@@ -5,7 +5,6 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
-  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -115,12 +114,10 @@ async function waitForGone(pid: number, timeoutMs = 5_000): Promise<boolean> {
 test('worker argv runs and stdout becomes the Value', async () => {
   const log = createMemoryLog();
   const { executor, calls } = recorder();
-  const project = projectDir();
   const runtime = new PheromoneRuntime(
     workerChain(nodeConfig('process.stdout.write("worker output")')),
     {
       executeForager: executor,
-      projectDirectory: project,
       now: () => START,
       onLog: log.sink,
     },
@@ -150,12 +147,10 @@ test('worker argv runs and stdout becomes the Value', async () => {
 
 test('worker stdout is trimmed at the end and becomes the field-owned lastOutput', async () => {
   const { executor, calls } = recorder();
-  const project = projectDir();
   const runtime = new PheromoneRuntime(
     workerChain(nodeConfig('process.stdout.write("worker output\\n\\n")')),
     {
       executeForager: executor,
-      projectDirectory: project,
       now: () => START,
     },
   );
@@ -189,7 +184,7 @@ test('two worker activations stay queued and never overlap', async () => {
       b: { kind: 'forager', config: { connection: 'codex', prompt: 'b' } },
       work: {
         kind: 'worker',
-        config: { command: process.execPath, args: ['-e', script], cwd: '.', timeoutMs: 60_000 },
+        config: { command: process.execPath, args: ['-e', script], cwd: project, timeoutMs: 60_000 },
       },
     },
     edges: [
@@ -199,7 +194,6 @@ test('two worker activations stay queued and never overlap', async () => {
   });
   const runtime = new PheromoneRuntime(definition, {
     executeForager: executor,
-    projectDirectory: project,
     now: () => clock,
     onLog: log.sink,
   });
@@ -222,14 +216,12 @@ test('two worker activations stay queued and never overlap', async () => {
   assert.equal(runtime.snapshot().rest, true);
 });
 
-test('worker cwd defaults to the registered project directory', async () => {
+test('worker cwd defaults to the process working directory without a project', async () => {
   const { executor, calls } = recorder();
-  const project = projectDir();
   const runtime = new PheromoneRuntime(
     workerChain(nodeConfig('process.stdout.write(process.cwd())')),
     {
       executeForager: executor,
-      projectDirectory: project,
       now: () => START,
     },
   );
@@ -239,7 +231,7 @@ test('worker cwd defaults to the registered project directory', async () => {
 
   const after = calls.find((call) => call.nodeId === 'after');
   assert.ok(after !== undefined);
-  assert.equal(serializeValue(after.input), project);
+  assert.equal(serializeValue(after.input), realpathSync.native(process.cwd()));
 });
 
 test('shell metacharacters in argv are passed literally and not interpreted', async () => {
@@ -260,12 +252,11 @@ test('shell metacharacters in argv are passed literally and not interpreted', as
         'process.stdout.write(JSON.stringify(process.argv.slice(1)))',
         ...literalArgs,
       ],
-      cwd: '.',
+      cwd: project,
       timeoutMs: 60_000,
     }),
     {
       executeForager: executor,
-      projectDirectory: project,
       now: () => START,
     },
   );
@@ -283,14 +274,12 @@ test('shell metacharacters in argv are passed literally and not interpreted', as
 test('a non-zero worker exit is one failed activation and is never retried', async () => {
   const log = createMemoryLog();
   const { executor, calls } = recorder();
-  const project = projectDir();
   const runtime = new PheromoneRuntime(
     workerChain(
       nodeConfig('process.stderr.write("stderr-body-marker"); process.exit(3)'),
     ),
     {
       executeForager: executor,
-      projectDirectory: project,
       now: () => START,
       onLog: log.sink,
     },
@@ -340,12 +329,11 @@ test('timeout kills the worker process tree', async () => {
     workerChain({
       command: process.execPath,
       args: ['tree.mjs'],
-      cwd: '.',
+      cwd: project,
       timeoutMs: 3_000,
     }),
     {
       executeForager: executor,
-      projectDirectory: project,
       now: () => START,
       onLog: log.sink,
     },
@@ -371,12 +359,10 @@ test('timeout kills the worker process tree', async () => {
 test('stdout over the 64 KiB cap fails and is not buffered', async () => {
   const log = createMemoryLog();
   const { executor } = recorder();
-  const project = projectDir();
   const runtime = new PheromoneRuntime(
     workerChain(nodeConfig('process.stdout.write("STDOUT-BODY-MARKER" + "x".repeat(70000))')),
     {
       executeForager: executor,
-      projectDirectory: project,
       now: () => START,
       onLog: log.sink,
     },
@@ -397,12 +383,10 @@ test('stdout over the 64 KiB cap fails and is not buffered', async () => {
 test('stderr over the 64 KiB cap fails and is not buffered', async () => {
   const log = createMemoryLog();
   const { executor } = recorder();
-  const project = projectDir();
   const runtime = new PheromoneRuntime(
     workerChain(nodeConfig('process.stderr.write("STDERR-BODY-MARKER" + "y".repeat(70000))')),
     {
       executeForager: executor,
-      projectDirectory: project,
       now: () => START,
       onLog: log.sink,
     },
@@ -420,105 +404,13 @@ test('stderr over the 64 KiB cap fails and is not buffered', async () => {
   assert.equal(JSON.stringify(log.entries).includes('STDERR-BODY-MARKER'), false);
 });
 
-test('rejects an absolute worker cwd outside the project before spawning', async () => {
-  const log = createMemoryLog();
-  const { executor } = recorder();
-  const project = projectDir();
-  const outside = projectDir();
-  const runtime = new PheromoneRuntime(
-    workerChain(
-      nodeConfig("require('node:fs').writeFileSync('probe.txt', 'x')", { cwd: outside }),
-    ),
-    {
-      executeForager: executor,
-      projectDirectory: project,
-      now: () => START,
-      onLog: log.sink,
-    },
-  );
-
-  await runtime.admit('start', { message: '' });
-  await runtime.settle();
-  const failed = log.entries.find(
-    (entry) => entry.event === 'node.failed' && entry.nodeId === 'work',
-  );
-  assert.ok(failed !== undefined);
-  assert.match(failed.error ?? '', /outside the project directory/);
-  assert.equal(existsSync(join(outside, 'probe.txt')), false);
-});
-
-test('rejects a worker cwd that escapes through a symlink', async (context) => {
-  const log = createMemoryLog();
-  const { executor } = recorder();
-  const project = projectDir();
-  const outside = projectDir();
-  const link = join(project, 'link');
-  try {
-    symlinkSync(outside, link, process.platform === 'win32' ? 'junction' : 'dir');
-  } catch {
-    context.skip('directory symlinks/junctions are unavailable on this host');
-    return;
-  }
-
-  const runtime = new PheromoneRuntime(
-    workerChain(
-      nodeConfig("require('node:fs').writeFileSync('probe.txt', 'x')", { cwd: 'link' }),
-    ),
-    {
-      executeForager: executor,
-      projectDirectory: project,
-      now: () => START,
-      onLog: log.sink,
-    },
-  );
-
-  await runtime.admit('start', { message: '' });
-  await runtime.settle();
-  const failed = log.entries.find(
-    (entry) => entry.event === 'node.failed' && entry.nodeId === 'work',
-  );
-  assert.ok(failed !== undefined);
-  assert.match(failed.error ?? '', /symlink/);
-  assert.equal(existsSync(join(outside, 'probe.txt')), false);
-});
-
-test('a worker without a registered project directory fails before spawning', async () => {
-  const log = createMemoryLog();
-  const { executor } = recorder();
-  const marker = join(projectDir(), 'spawned.txt');
-  const runtime = new PheromoneRuntime(
-    workerChain({
-      command: process.execPath,
-      args: ['-e', "require('node:fs').writeFileSync(process.argv[1], 'x')", marker],
-      cwd: '.',
-      timeoutMs: 60_000,
-    }),
-    {
-      executeForager: executor,
-      now: () => START,
-      onLog: log.sink,
-    },
-  );
-
-  await runtime.admit('start', { message: '' });
-  await runtime.settle();
-  const failed = log.entries.find(
-    (entry) => entry.event === 'node.failed' && entry.nodeId === 'work',
-  );
-  assert.ok(failed !== undefined);
-  assert.match(failed.error ?? '', /is a worker but no project directory is registered/);
-  assert.equal(existsSync(marker), false);
-});
-
 test('a worker failure on one spread branch leaves the sibling hover open', async () => {
   const log = createMemoryLog();
   const { executor, calls } = recorder();
-  const project = projectDir();
   const runtime = new PheromoneRuntime(
     spreadWorkerFailureComposition(nodeConfig('process.exit(1)')),
     {
       executeForager: executor,
-      projectDirectory: project,
       now: () => START,
       onLog: log.sink,
     },
@@ -547,7 +439,6 @@ test('a worker failure on one spread branch leaves the sibling hover open', asyn
 test('worker logs carry metadata but not stdout or stderr bodies', async () => {
   const log = createMemoryLog();
   const { executor, calls } = recorder();
-  const project = projectDir();
   const stdoutMarker = 'STDOUT_ONLY_MARKER';
   const stderrMarker = 'STDERR_ONLY_MARKER';
   const runtime = new PheromoneRuntime(
@@ -559,7 +450,6 @@ test('worker logs carry metadata but not stdout or stderr bodies', async () => {
     ),
     {
       executeForager: executor,
-      projectDirectory: project,
       now: () => START,
       onLog: log.sink,
     },
@@ -589,7 +479,6 @@ test('worker is a trigger target in Stage 3C', async () => {
   const { executor } = recorder();
   const runtime = new PheromoneRuntime(workerChain(nodeConfig('process.exit(0)')), {
     executeForager: executor,
-    projectDirectory: projectDir(),
     now: () => START,
   });
 
@@ -604,10 +493,8 @@ test('worker is a trigger target in Stage 3C', async () => {
 
 test('a restored active worker waits for its result and is never replayed', () => {
   const definition = workerChain(nodeConfig('process.exit(0)'));
-  const project = projectDir();
   const field = new PheromoneRuntime(definition, {
     executeForager: recorder().executor,
-    projectDirectory: project,
     now: () => START,
   }).exportField();
   field.nodes['work'] = {
@@ -619,7 +506,6 @@ test('a restored active worker waits for its result and is never replayed', () =
 
   const { runtime, report } = PheromoneRuntime.restore(definition, field, {
     executeForager: recorder().executor,
-    projectDirectory: project,
     now: () => START,
   });
 

@@ -118,10 +118,13 @@ The current code provides the coordination core, one daemon and control
 endpoint, Codex and DSH-ACP adapters, LiveHive lifecycle, templates, schedules,
 guards, sessions, and dispatch as an ephemeral single-forager graph. Public
 `counter` Bees and `live.json` `runtime.minIntervalMs`/per-Bee `minIntervalMs`
-(default 500 ms) and `runtime.queueMax` (default 1024) are implemented. The
-following approved directions and resolved design details are **not yet
-implemented**; DESIGN-DETAILS records their exact status and planned slice
-where assigned:
+(default 500 ms) and `runtime.queueMax` (default 1024) are implemented. Spread
+R23 relaxations (empty target sets, duplicate ordered targets, empty cleave
+path arrays) and worker cwd freedom without a project directory plus
+configurable `worker.config.outputLimitBytes` (default 65536 bytes) are
+implemented (M20a2). The following approved directions and resolved design
+details are **not yet implemented**; DESIGN-DETAILS records their exact status
+and planned slice where assigned:
 
 - attachment handling delegated to adapters, with normalized
   `{ path: string | null; mediaType?: string }` hints passed through and
@@ -133,7 +136,6 @@ where assigned:
   `default` config, ordinary-type fallback maps, batch-only `typeQueueMax`
   (default 256), merged-value `lastOutput`, `schemaVersion: 2` without written
   tombstones, and the corresponding status counts;
-- spread relaxations, worker cwd freedom and configurable output limit;
 - lazy `fresh_once` creation that writes `bindings[nodeId] = sessionId` into
   `live.json` after first successful trigger and leaves legacy
   `graph-bindings.json` untouched, plus removing busy binding checks and

@@ -53,14 +53,16 @@ test('parses worker argv config with contract defaults and revises the graph', (
     args: [],
     cwd: '.',
     timeoutMs: 60_000,
+    outputLimitBytes: 65_536,
   });
 
   const explicit = parseComposition(
     workerComposition({
       command: 'node',
       args: ['scripts/check.mjs', '--strict'],
-      cwd: 'sub',
+      cwd: '../outside',
       timeoutMs: 1500,
+      outputLimitBytes: 1024,
     }),
   );
   const explicitWork = explicit.nodes.get('work');
@@ -68,8 +70,9 @@ test('parses worker argv config with contract defaults and revises the graph', (
   assert.deepEqual(explicitWork.config, {
     command: 'node',
     args: ['scripts/check.mjs', '--strict'],
-    cwd: 'sub',
+    cwd: '../outside',
     timeoutMs: 1500,
+    outputLimitBytes: 1024,
   });
   assert.notEqual(composition.graphRevision, explicit.graphRevision);
 
@@ -79,7 +82,7 @@ test('parses worker argv config with contract defaults and revises the graph', (
   assert.notEqual(explicit.graphRevision, otherArgs.graphRevision);
 });
 
-test('rejects malformed worker commands, args, cwd and timeout', () => {
+test('rejects malformed worker commands, args, cwd, timeout and outputLimitBytes', () => {
   assert.ok(
     issuesOf(workerComposition({})).some((issue) => issue.includes('command: expected a non-empty string')),
   );
@@ -109,8 +112,8 @@ test('rejects malformed worker commands, args, cwd and timeout', () => {
     ),
   );
   assert.ok(
-    issuesOf(workerComposition({ command: 'node', cwd: '../outside' })).some((issue) =>
-      issue.includes("cwd: must not contain '..'"),
+    issuesOf(workerComposition({ command: 'node', cwd: 'bad\0path' })).some((issue) =>
+      issue.includes('cwd: must not contain a NUL character'),
     ),
   );
   assert.ok(
@@ -126,6 +129,24 @@ test('rejects malformed worker commands, args, cwd and timeout', () => {
   assert.ok(
     issuesOf(workerComposition({ command: 'node', shell: true })).some((issue) =>
       issue.includes("unknown field 'shell'"),
+    ),
+  );
+});
+
+test('rejects malformed worker outputLimitBytes', () => {
+  assert.ok(
+    issuesOf(workerComposition({ command: 'node', outputLimitBytes: 0 })).some((issue) =>
+      issue.includes('outputLimitBytes: expected a positive integer'),
+    ),
+  );
+  assert.ok(
+    issuesOf(workerComposition({ command: 'node', outputLimitBytes: 1.5 })).some((issue) =>
+      issue.includes('outputLimitBytes: expected a positive integer'),
+    ),
+  );
+  assert.ok(
+    issuesOf(workerComposition({ command: 'node', outputLimitBytes: '64' })).some((issue) =>
+      issue.includes('outputLimitBytes: expected a positive integer'),
     ),
   );
 });

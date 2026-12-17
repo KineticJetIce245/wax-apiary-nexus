@@ -54,7 +54,6 @@ export interface EngineContext {
   /** Timer seam: the host supplies its own sleep so tests control pacing. */
   readonly sleep: (ms: number) => Promise<void>;
   readonly executor: NodeExecutor;
-  readonly projectDirectory: string | undefined;
   readonly guardTimeoutMs: number;
   readonly onGuard: ((request: GuardRequest) => Promise<GuardDecision>) | undefined;
   readonly onGuardExpired: ((requestId: string) => void) | undefined;

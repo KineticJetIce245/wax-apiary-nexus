@@ -386,7 +386,6 @@ function runtimeOptionsFor(
   const onGuard = context.onGuard;
   return {
     executeForager: instantiated.routing,
-    projectDirectory: options.project.directory,
     now: context.now,
     sleep: context.sleep,
     onChange: () => {
@@ -433,4 +432,3 @@ async function disposeAll(context: LiveHiveHostContext): Promise<void> {
     }
   }
 }
-

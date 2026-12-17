@@ -18,7 +18,10 @@ import {
 import { parseRule } from './definition-rules.js';
 import { assertCodeSyntax } from './code-rule.js';
 
-/** Parses the M19 spread config: clone (list/map) or cleave (path map). */
+/**
+ * Parses the spread config: clone (list/map) or cleave (path map). Empty
+ * target sets, repeated list targets and empty cleave path lists are valid.
+ */
 export function parseSpreadConfig(
   config: Record<string, unknown>,
   path: string,
@@ -57,18 +60,11 @@ function parseTargetList(
   path: string,
   issues: string[],
 ): string[] | null {
-  if (raw.length === 0) {
-    issues.push(`${path}: expected at least one target BeeId`);
-    return null;
-  }
   const targets: string[] = [];
   let valid = true;
   for (const [index, value] of raw.entries()) {
     if (!isNonEmptyString(value)) {
       issues.push(`${path}[${String(index)}]: expected a BeeId`);
-      valid = false;
-    } else if (targets.includes(value)) {
-      issues.push(`${path}[${String(index)}]: duplicate target '${value}'`);
       valid = false;
     } else {
       targets.push(value);
@@ -83,10 +79,6 @@ function parseTargetMap(
   issues: string[],
 ): Record<string, JsonValue> | null {
   const keys = Object.keys(raw);
-  if (keys.length === 0) {
-    issues.push(`${path}: expected at least one target BeeId`);
-    return null;
-  }
   const targets: Record<string, JsonValue> = {};
   let valid = true;
   for (const key of keys) {
@@ -110,16 +102,12 @@ function parseCleaveTargets(
     return null;
   }
   const keys = Object.keys(raw);
-  if (keys.length === 0) {
-    issues.push(`${path}: expected at least one target BeeId`);
-    return null;
-  }
   const targets: Record<string, readonly string[]> = {};
   let valid = true;
   for (const key of keys) {
     const paths = raw[key];
-    if (!Array.isArray(paths) || paths.length === 0) {
-      issues.push(`${path}.${key}: expected a non-empty dot-path array`);
+    if (!Array.isArray(paths)) {
+      issues.push(`${path}.${key}: expected a dot-path array`);
       valid = false;
       continue;
     }

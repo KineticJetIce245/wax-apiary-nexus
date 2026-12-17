@@ -324,15 +324,81 @@ test('invalid spread targets and cleave paths are rejected', () => {
       strategy: 'cleave',
       targets: { left: 'message' },
     })),
-    /non-empty dot-path array/,
+    /dot-path array/,
   );
-  assert.match(
-    validationError(withBeeConfig(base, 'spread', {
-      strategy: 'clone',
-      targets: [],
-    })),
-    /at least one target BeeId/,
-  );
+});
+
+test('spread R23 relaxations are accepted and round-trip through the codec', () => {
+  const base = spreadLiveHive();
+  const configs: ReadonlyArray<Readonly<Record<string, unknown>>> = [
+    { strategy: 'clone', targets: [] },
+    { strategy: 'clone', targets: {} },
+    { strategy: 'clone', targets: ['left', 'left'] },
+    { strategy: 'cleave', targets: {} },
+    { strategy: 'cleave', targets: { left: [], right: ['message'] } },
+  ];
+  for (const config of configs) {
+    const live = withBeeConfig(base, 'spread', config);
+    const parsed = parseLiveHive(live);
+    assert.deepEqual(parsed.bees['spread']?.config, config);
+
+    const composition = toCompositionDefinition(live);
+    const spread = composition.nodes.get('spread');
+    assert.ok(spread !== undefined && spread.kind === 'spread');
+    assert.deepEqual(spread.config, config);
+
+    const imported = fromCompositionDefinition(composition);
+    assert.deepEqual(imported.bees['spread']?.config, config);
+    assert.equal(toCompositionDefinition(imported).graphRevision, composition.graphRevision);
+  }
+});
+
+test('worker free cwd and outputLimitBytes pass through live.json and the codec', () => {
+  const live: LiveHive = {
+    schemaVersion: 1,
+    liveId: 'worker-live',
+    bees: {
+      work: {
+        kind: 'worker',
+        config: {
+          command: 'node',
+          args: ['check.mjs'],
+          cwd: '../outside',
+          timeoutMs: 1500,
+          outputLimitBytes: 1234,
+        },
+        outgoing: [],
+      },
+    },
+    beelines: {},
+    bindings: {},
+  };
+  const parsed = parseLiveHive(live);
+  assert.deepEqual(parsed.bees['work']?.config, live.bees['work']?.config);
+
+  const composition = toCompositionDefinition(live);
+  const work = composition.nodes.get('work');
+  assert.ok(work !== undefined && work.kind === 'worker');
+  assert.deepEqual(work.config, {
+    command: 'node',
+    args: ['check.mjs'],
+    cwd: '../outside',
+    timeoutMs: 1500,
+    outputLimitBytes: 1234,
+  });
+  const imported = fromCompositionDefinition(composition);
+  assert.deepEqual(imported.bees['work']?.config, work.config);
+
+  const defaultsLive: LiveHive = {
+    ...live,
+    bees: { work: { kind: 'worker', config: { command: 'node' }, outgoing: [] } },
+  };
+  const defaults = toCompositionDefinition(defaultsLive).nodes.get('work');
+  assert.ok(defaults !== undefined && defaults.kind === 'worker');
+  assert.equal(defaults.config.outputLimitBytes, 65_536);
+
+  const invalidLive = withBeeConfig(live, 'work', { command: 'node', outputLimitBytes: 0 });
+  assert.throws(() => toCompositionDefinition(invalidLive), /outputLimitBytes: expected a positive integer/);
 });
 
 test('condition beelines use when, not branch', () => {

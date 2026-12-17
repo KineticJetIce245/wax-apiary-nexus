@@ -5,10 +5,9 @@ import type {
   UserConfig,
   WorkerConfig,
 } from './types.js';
-import { DEFAULT_WORKER_TIMEOUT_MS } from './worker.js';
+import { DEFAULT_WORKER_TIMEOUT_MS, MAX_WORKER_OUTPUT_BYTES } from './worker.js';
 import { parseRule } from './definition-rules.js';
 import {
-  hasParentSegment,
   isNonEmptyString,
   isPositiveInteger,
   pushUnknownFields,
@@ -54,76 +53,116 @@ export function parseWorkerConfig(
   path: string,
   issues: string[],
 ): WorkerConfig | null {
-  pushUnknownFields(config, ['command', 'args', 'cwd', 'timeoutMs'], path, issues);
-
-  let valid = true;
-  const command = config['command'];
-  if (!isNonEmptyString(command)) {
-    issues.push(`${path}.command: expected a non-empty string`);
-    valid = false;
-  } else if (command.includes('\0')) {
-    issues.push(`${path}.command: must not contain a NUL character`);
-    valid = false;
-  }
-
-  const rawArgs = config['args'];
-  const args: string[] = [];
-  if (rawArgs !== undefined) {
-    if (!Array.isArray(rawArgs)) {
-      issues.push(`${path}.args: expected an array of strings`);
-      valid = false;
-    } else {
-      rawArgs.forEach((arg, index) => {
-        if (typeof arg !== 'string') {
-          issues.push(`${path}.args[${index}]: expected a string`);
-          valid = false;
-        } else if (arg.includes('\0')) {
-          issues.push(`${path}.args[${index}]: must not contain a NUL character`);
-          valid = false;
-        } else {
-          args.push(arg);
-        }
-      });
-    }
-  }
-
-  const rawCwd = config['cwd'];
-  let cwd = '.';
-  if (rawCwd !== undefined) {
-    if (!isNonEmptyString(rawCwd)) {
-      issues.push(`${path}.cwd: expected a non-empty string`);
-      valid = false;
-    } else if (rawCwd.includes('\0')) {
-      issues.push(`${path}.cwd: must not contain a NUL character`);
-      valid = false;
-    } else if (hasParentSegment(rawCwd)) {
-      issues.push(`${path}.cwd: must not contain '..'`);
-      valid = false;
-    } else {
-      cwd = rawCwd;
-    }
-  }
-
-  const rawTimeout = config['timeoutMs'];
-  let timeoutMs = DEFAULT_WORKER_TIMEOUT_MS;
-  if (rawTimeout !== undefined) {
-    if (!isPositiveInteger(rawTimeout)) {
-      issues.push(`${path}.timeoutMs: expected a positive integer`);
-      valid = false;
-    } else {
-      timeoutMs = rawTimeout;
-    }
-  }
-
-  if (!valid) {
+  pushUnknownFields(
+    config,
+    ['command', 'args', 'cwd', 'timeoutMs', 'outputLimitBytes'],
+    path,
+    issues,
+  );
+  const command = parseWorkerCommand(config['command'], `${path}.command`, issues);
+  const args = parseWorkerArgs(config['args'], `${path}.args`, issues);
+  const cwd = parseWorkerCwd(config['cwd'], `${path}.cwd`, issues);
+  const timeoutMs = parseWorkerPositiveInteger(
+    config['timeoutMs'],
+    DEFAULT_WORKER_TIMEOUT_MS,
+    `${path}.timeoutMs`,
+    issues,
+  );
+  const outputLimitBytes = parseWorkerPositiveInteger(
+    config['outputLimitBytes'],
+    MAX_WORKER_OUTPUT_BYTES,
+    `${path}.outputLimitBytes`,
+    issues,
+  );
+  if (
+    command === null ||
+    args === null ||
+    cwd === null ||
+    timeoutMs === null ||
+    outputLimitBytes === null
+  ) {
     return null;
   }
-  return {
-    command: command as string,
-    args,
-    cwd,
-    timeoutMs,
-  };
+  return { command, args, cwd, timeoutMs, outputLimitBytes };
+}
+
+function parseWorkerCommand(
+  raw: unknown,
+  path: string,
+  issues: string[],
+): string | null {
+  if (!isNonEmptyString(raw)) {
+    issues.push(`${path}: expected a non-empty string`);
+    return null;
+  }
+  if (raw.includes('\0')) {
+    issues.push(`${path}: must not contain a NUL character`);
+    return null;
+  }
+  return raw;
+}
+
+function parseWorkerArgs(
+  raw: unknown,
+  path: string,
+  issues: string[],
+): string[] | null {
+  if (raw === undefined) {
+    return [];
+  }
+  if (!Array.isArray(raw)) {
+    issues.push(`${path}: expected an array of strings`);
+    return null;
+  }
+  const args: string[] = [];
+  let valid = true;
+  for (const [index, arg] of raw.entries()) {
+    if (typeof arg !== 'string') {
+      issues.push(`${path}[${index}]: expected a string`);
+      valid = false;
+    } else if (arg.includes('\0')) {
+      issues.push(`${path}[${index}]: must not contain a NUL character`);
+      valid = false;
+    } else {
+      args.push(arg);
+    }
+  }
+  return valid ? args : null;
+}
+
+function parseWorkerCwd(
+  raw: unknown,
+  path: string,
+  issues: string[],
+): string | null {
+  if (raw === undefined) {
+    return '.';
+  }
+  if (!isNonEmptyString(raw)) {
+    issues.push(`${path}: expected a non-empty string`);
+    return null;
+  }
+  if (raw.includes('\0')) {
+    issues.push(`${path}: must not contain a NUL character`);
+    return null;
+  }
+  return raw;
+}
+
+function parseWorkerPositiveInteger(
+  raw: unknown,
+  fallback: number,
+  path: string,
+  issues: string[],
+): number | null {
+  if (raw === undefined) {
+    return fallback;
+  }
+  if (!isPositiveInteger(raw)) {
+    issues.push(`${path}: expected a positive integer`);
+    return null;
+  }
+  return raw;
 }
 
 export function parseConditionConfig(

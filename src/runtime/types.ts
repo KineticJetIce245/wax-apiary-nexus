@@ -54,15 +54,16 @@ export interface ForagerConfig {
 }
 
 /**
- * A local task run as an argv array, never a shell string. `cwd` is resolved
- * against the registered project directory at activation; the default `.`
- * means the project directory itself.
+ * A local task run as an argv array, never a shell string. `cwd` may point to
+ * any directory; relative values resolve against the process working directory.
  */
 export interface WorkerConfig {
   command: string;
   args: string[];
   cwd: string;
   timeoutMs: number;
+  /** Per-stream stdout/stderr cap; defaults to 64 KiB when omitted. */
+  outputLimitBytes?: number;
 }
 
 /** A condition evaluates one rule; the result selects the true/false edge. */

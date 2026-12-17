@@ -15,11 +15,12 @@ interface SpreadPart {
 /**
  * Spread: one input value becomes N new Pheromones, one per target BeeId.
  *
- * Everything is checked before anything is emitted, so an unknown target, a
- * missing cleave path or a part/target mismatch is one typed error and zero
- * emissions. After emission the spread keeps no tracking, cancellation or
- * rollback state: a full target drops only its own copy (§9.2) and the other
- * targets still receive theirs.
+ * Empty target sets are terminal and emit nothing; ordered clone targets may
+ * repeat a BeeId and emit one copy per entry in order. Everything is checked
+ * before anything is emitted, so an unknown target, a missing cleave path or a
+ * part/target mismatch is one typed error and zero emissions. After emission
+ * the spread keeps no tracking, cancellation or rollback state: a full target
+ * drops only its own copy (§9.2) and the other targets still receive theirs.
  */
 export function runSpread(
   ctx: EngineContext,
@@ -66,15 +67,7 @@ function assertTargets(
   node: SpreadNode,
   targetIds: readonly string[],
 ): void {
-  if (targetIds.length === 0) {
-    throw new SpreadEmitError(`spread '${node.id}' has no target BeeIds`);
-  }
-  const seen = new Set<string>();
   for (const targetId of targetIds) {
-    if (seen.has(targetId)) {
-      throw new SpreadEmitError(`spread '${node.id}' repeats target '${targetId}'`);
-    }
-    seen.add(targetId);
     if (!ctx.definition.nodes.has(targetId)) {
       throw new SpreadEmitError(`spread '${node.id}' targets unknown bee '${targetId}'`);
     }
@@ -113,15 +106,12 @@ function assertAligned(
         `${String(targetIds.length)} targets`,
     );
   }
-  const expected = new Set(targetIds);
-  const seen = new Set<string>();
-  for (const part of parts) {
-    if (!expected.has(part.targetId) || seen.has(part.targetId)) {
+  for (const [index, part] of parts.entries()) {
+    if (part.targetId !== targetIds[index]) {
       throw new SpreadEmitError(
         `spread '${beeId}' parts do not align with its targets at '${part.targetId}'`,
       );
     }
-    seen.add(part.targetId);
   }
 }
 

@@ -1,12 +1,13 @@
 # WAX Apiary neXus — LiveHive Contract
 
 Status: **public contract with implementation markers**. This is the detailed
-public contract for the Hive Coordination Fabric. The current code baseline is
-HEAD `ac60d2d` (2026-12-17). Owner-approved rules not yet implemented are
-marked **Planned (M20)**; current workarounds and undecided behavior are marked
-**Temporary** or **TBD**. Exact internal schemas, algorithms, defaults, error
-tables and open items are in [DESIGN-DETAILS.md](DESIGN-DETAILS.md); the
-high-level design is [ARCHITECTURE.md](ARCHITECTURE.md).
+public contract for the Hive Coordination Fabric. The code baseline is the
+`ac60d2d` origin (2026-12-17) plus the M20 implementation commits.
+Owner-approved rules not yet implemented are marked **Planned (M20)**; current
+workarounds and undecided behavior are marked **Temporary** or **TBD**. Exact
+internal schemas, algorithms, defaults, error tables and open items are in
+[DESIGN-DETAILS.md](DESIGN-DETAILS.md); the high-level design is
+[ARCHITECTURE.md](ARCHITECTURE.md).
 
 Error handling and extreme recovery are not yet defined. The current temporary
 drop policy is in §7.5 and DESIGN-DETAILS §13.
@@ -218,14 +219,16 @@ Spread = { strategy: "clone", targets: BeeId[] | { [BeeId]: JsonValue } }
 ```
 
 - **clone** copies the whole value to each target. Ordered list or map keyed by
-  BeeId. **cleave** emits a projection containing only listed dot paths for
-  that target; a missing source path is an error and nothing is emitted.
+  BeeId. Ordered list entries are emitted in order and may repeat a BeeId, one
+  copy per entry. **cleave** emits a projection containing only listed dot
+  paths for that target; a missing source path is an error and nothing is
+  emitted. An empty cleave path array yields an empty part `{}`.
 - Targets must exist. A missing target, missing cleave path, or part/target
   mismatch rejects the whole emission.
-- **Planned (M20), R23:** empty target sets are allowed (terminal, emit
-  nothing), duplicate target BeeIds are allowed (list entries each emit a
-  copy), and an empty cleave path map value yields a `{}` part. Current code
-  rejects these; remove the rejection.
+- **Implemented (R23, M20a2):** empty target sets are allowed (terminal, emit
+  nothing, no error), duplicate target BeeIds are allowed in ordered lists
+  (each entry emits a copy in order), and an empty cleave path array yields a
+  `{}` part. Map form behavior is unchanged.
 - A spread has no last output, writes no value, keeps no per-emission tracking
   or rollback state. Target-full behavior is currently **Temporary R9** (drop
   that copy and log, continue other copies); final policy is deferred to error
@@ -330,16 +333,19 @@ Final rules (**Planned M20** where current differs):
   - whole-value `serializeValue`: string `message` as-is, otherwise JSON;
     attachment-only Value renders as JSON preserving structure, not empty text.
   - Attachments are delivered separately by adapters (§3 attachments).
-- **Worker:** current config `{ command: non-empty string, args?: string[],
-  cwd?: string, timeoutMs?: positive integer }`; defaults `args: []`, `cwd:
-  "."`, timeouts 60 s and output cap 64 KiB per stream; argv-only with
-  `shell: false`. stdout `trimEnd()` -> `{ message }`; non-zero exit fails;
-  timeout/output-cap kills process tree; stderr never enters Value. Kill grace
-  5 s / taskkill wait 2 s approved. **Planned (M20):** `cwd` may point anywhere
-  (no projectDirectory containment; caller owns path safety) (R16). Timeout and
-  per-stream cap become configurable via `worker.config.timeoutMs` and new
-  `worker.config.outputLimitBytes` or equivalent; defaults stay 60 s / 64 KiB
-  (R17). Current `..` rejection and project containment are temporary.
+- **Worker (R16/R17, implemented M20a2):** config `{ command: non-empty string,
+  args?: string[], cwd?: string, timeoutMs?: positive integer,
+  outputLimitBytes?: positive integer }`; defaults `args: []`, `cwd: "."`,
+  timeout 60 s (60000 ms), per-stream output cap 64 KiB (65536 bytes). Spawning
+  is argv-only with `shell: false`. stdout `trimEnd()` -> `{ message }`;
+  non-zero exit fails; timeout/output-cap kills the process tree; stderr never
+  enters the Value. Kill grace 5 s / taskkill wait 2 s approved. `cwd` may
+  point anywhere: relative values resolve against the daemon/process working
+  directory, absolute values are allowed, and there is no `projectDirectory`
+  containment requirement or `..` rejection. Empty/NUL `cwd` values are
+  invalid and the path must exist and be a directory (normal OS errors are
+  `WorkerCwdError`); the caller owns path safety. Both `timeoutMs` and
+  `outputLimitBytes` are positive integers and apply per stream.
 - **Condition:** `{ when: Rule }`, selects `true`/`false` edge, produces no new
   value or last output.
 - **User:** `{ modality, prompt, choices? }`, current modalities `text`,

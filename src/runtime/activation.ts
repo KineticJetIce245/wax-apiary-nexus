@@ -362,7 +362,7 @@ async function runForager(
 }
 
 async function runWorkerNode(ctx: EngineContext, node: WorkerNode): Promise<NodeResult> {
-  const result = await runWorker(node.config, requireProjectDirectory(ctx, node));
+  const result = await runWorker(node.config);
   if (result.exitCode !== 0) {
     throw workerExitError(result);
   }
@@ -373,13 +373,6 @@ function workerReply(result: WorkerResult, label: string): NodeResult {
   const reply: Value = { message: result.stdout.trimEnd() };
   assertValue(reply, label);
   return { value: reply, outcome: 'ok', log: workerLogFields(result) };
-}
-
-function requireProjectDirectory(ctx: EngineContext, node: NodeDefinition): string {
-  if (ctx.projectDirectory === undefined || ctx.projectDirectory.trim() === '') {
-    throw new Error(`node '${node.id}' is a worker but no project directory is registered`);
-  }
-  return ctx.projectDirectory;
 }
 
 function runCondition(node: ConditionNode, input: Value): NodeResult {

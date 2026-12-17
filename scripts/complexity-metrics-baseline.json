@@ -295,12 +295,6 @@
       "nesting": 3,
       "parameters": 3
     },
-    "src/runtime/definition-task-config.ts::function parseWorkerConfig": {
-      "lines": 76,
-      "cyclomatic": 12,
-      "nesting": 4,
-      "parameters": 3
-    },
     "src/runtime/definition-triggers.ts::arrow <anonymous@77>": {
       "lines": 50,
       "cyclomatic": 12,
@@ -319,23 +313,17 @@
       "nesting": 3,
       "parameters": 3
     },
-    "src/runtime/worker.ts::arrow <anonymous@212>": {
+    "src/runtime/worker.ts::arrow <anonymous@170>": {
       "lines": 184,
       "cyclomatic": 2,
       "nesting": 1,
       "parameters": 2
     },
-    "src/runtime/worker.ts::function resolveWorkerCwd": {
-      "lines": 69,
-      "cyclomatic": 13,
-      "nesting": 1,
-      "parameters": 2
-    },
     "src/runtime/worker.ts::function runWorker": {
-      "lines": 206,
+      "lines": 204,
       "cyclomatic": 3,
       "nesting": 1,
-      "parameters": 2
+      "parameters": 1
     },
     "src/session/connection.ts::function parseConnectionConfig": {
       "lines": 29,

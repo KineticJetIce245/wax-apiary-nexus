@@ -218,38 +218,93 @@ test('the spread parser rejects an unknown target BeeId', () => {
   );
 });
 
-test('the spread parser rejects empty targets', () => {
-  assert.throws(
-    () => fastDefinition('spread-empty-list', { fan: cloneNode([]) }),
-    /expected at least one target BeeId/,
-  );
-  assert.throws(
-    () => fastDefinition('spread-empty-map', { fan: cloneNode({}) }),
-    /expected at least one target BeeId/,
-  );
-  assert.throws(
-    () => fastDefinition('spread-empty-cleave', { fan: cleaveNode({}) }),
-    /expected at least one target BeeId/,
-  );
+test('the spread parser accepts empty target sets and preserves them', () => {
+  const cases: Array<[string, Record<string, unknown>, Record<string, unknown>]> = [
+    ['spread-empty-list', cloneNode([]), { strategy: 'clone', targets: [] }],
+    ['spread-empty-map', cloneNode({}), { strategy: 'clone', targets: {} }],
+    ['spread-empty-cleave', cleaveNode({}), { strategy: 'cleave', targets: {} }],
+  ];
+  for (const [id, node, expected] of cases) {
+    const definition = fastDefinition(id, { fan: node });
+    const fan = definition.nodes.get('fan');
+    assert.ok(fan !== undefined && fan.kind === 'spread');
+    assert.deepEqual((fan as SpreadNode).config, expected);
+  }
 });
 
-test('the spread parser rejects duplicate targets and empty cleave paths', () => {
-  assert.throws(
-    () =>
-      fastDefinition('spread-duplicate', {
-        fan: cloneNode(['left', 'left']),
-        left: user('left'),
-      }),
-    /duplicate target 'left'/,
+test('a spread with no targets is terminal and emits nothing', async () => {
+  const cases: Array<[string, Record<string, unknown>]> = [
+    ['spread-run-empty-list', cloneNode([])],
+    ['spread-run-empty-map', cloneNode({})],
+    ['spread-run-empty-cleave', cleaveNode({})],
+  ];
+  for (const [id, node] of cases) {
+    const log = createMemoryLog();
+    const runtime = runtimeOf(fastDefinition(id, { fan: node }), recorder().executor, {
+      onLog: log.sink,
+    });
+
+    await runtime.admit('fan', text('seed'));
+    await runtime.settle();
+
+    const snapshot = runtime.snapshot();
+    assert.equal(snapshot.nodes['fan']?.lastOutput, undefined);
+    assert.equal(snapshot.nodes['fan']?.active, undefined);
+    assert.equal(snapshot.nodes['fan']?.receptor.length, 0);
+    assert.equal(snapshot.rest, true);
+    assert.equal(log.entries.some((entry) => entry.event === 'node.failed'), false);
+    assert.equal(log.entries.some((entry) => entry.event === 'pheromone.emitted'), false);
+  }
+});
+
+test('clone ordered targets may repeat a BeeId and emit copies in order', async () => {
+  const log = createMemoryLog();
+  const definition = fastDefinition('spread-duplicate', {
+    fan: cloneNode(['left', 'right', 'left']),
+    left: forager('left {{message}}'),
+    right: forager('right {{message}}'),
+  });
+  const { executor, calls } = recorder();
+  const runtime = runtimeOf(definition, executor, { onLog: log.sink });
+
+  await runtime.admit('fan', text('seed'));
+  await runtime.settle();
+
+  assert.deepEqual(calls.map((call) => call.nodeId), ['left', 'right', 'left']);
+  assert.deepEqual(calls.map((call) => call.input), [
+    { message: 'seed' },
+    { message: 'seed' },
+    { message: 'seed' },
+  ]);
+  assert.deepEqual(
+    log.entries
+      .filter((entry) => entry.event === 'pheromone.emitted')
+      .map((entry) => entry.nodeId),
+    ['left', 'right', 'left'],
   );
-  assert.throws(
-    () =>
-      fastDefinition('spread-cleave-empty-paths', {
-        fan: cleaveNode({ left: [] }),
-        left: user('left'),
-      }),
-    /expected a non-empty dot-path array/,
-  );
+  assert.equal(runtime.snapshot().rest, true);
+});
+
+test('cleave accepts an empty path list and emits an empty part', async () => {
+  const definition = fastDefinition('spread-cleave-empty-paths', {
+    fan: cleaveNode({ empty: [], chosen: ['message'] }),
+    empty: user('empty'),
+    chosen: user('chosen'),
+  });
+  const fan = definition.nodes.get('fan');
+  assert.ok(fan !== undefined && fan.kind === 'spread');
+  assert.deepEqual((fan as SpreadNode).config, {
+    strategy: 'cleave',
+    targets: { empty: [], chosen: ['message'] },
+  });
+  const runtime = runtimeOf(definition, recorder().executor);
+
+  await runtime.admit('fan', { message: 'seed', secret: 'dropped' });
+  await runtime.settle();
+
+  const snapshot = runtime.snapshot();
+  assert.deepEqual(parkedValue(snapshot, 'empty'), {});
+  assert.deepEqual(parkedValue(snapshot, 'chosen'), { message: 'seed' });
 });
 
 test('a spread has no normal outgoing edge', () => {

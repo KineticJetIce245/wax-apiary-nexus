@@ -37,8 +37,8 @@ import type { RuntimeLogEntry, RuntimeLogFields, RuntimeLogFieldsSink, RuntimeLo
 export interface RuntimeOptions {
   executeForager: NodeExecutor;
   /**
-   * The registered project directory. Worker cwd values resolve against it;
-   * without one, a worker activation fails instead of running somewhere else.
+   * Retained for caller compatibility. Worker cwd no longer depends on a
+   * project directory; relative values resolve against the process cwd.
    */
   projectDirectory?: string;
   /** Injectable clock for tests; defaults to Date.now. */
@@ -347,7 +347,6 @@ function buildEngine(parts: EngineParts): EngineContext {
     timers: new Map(),
     sleep: parts.options.sleep ?? defaultSleep,
     executor: parts.options.executeForager,
-    projectDirectory: parts.options.projectDirectory,
     guardTimeoutMs: parts.guardTimeoutMs,
     onGuard: parts.options.onGuard,
     onGuardExpired: parts.options.onGuardExpired,

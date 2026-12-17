@@ -70,8 +70,3 @@ export function pushUnknownPlaceholders(
     issues.push(`${path}: unterminated template placeholder`);
   }
 }
-
-export function hasParentSegment(value: string): boolean {
-  const segments = process.platform === 'win32' ? value.split(/[\\/]+/) : value.split('/');
-  return segments.includes('..');
-}

@@ -9,8 +9,8 @@ items. The high-level architecture states directions and ownership;
 Status markers used below:
 
 - **Approved / implemented** — final owner-approved rule, and the current code
-  describes it. The code is the implementation baseline at HEAD `ac60d2d`
-  (2026-12-17).
+  describes it. The code baseline is origin `ac60d2d` (2026-12-17) plus the M20
+  implementation commits.
 - **Planned (M20)** — owner-approved final rule that the current code does not
   implement yet. Current behavior in the same area is temporary or divergent
   and must not be presented as the final rule.
@@ -300,31 +300,25 @@ synthetic prompt sentence is still emitted.
 
 ### 3.3 Worker
 
-Current config: `{ command: non-empty string, args?: string[], cwd?: string,
-timeoutMs?: positive integer }`. `command` and each arg reject NUL. Current
-defaults: `args: []`, `cwd: "."`, `timeoutMs: 60000`. Spawning is argv-only
-with `shell: false`; the worker launches one program/script file and is not a
-shell-scripting surface.
+**Approved / implemented (R16/R17, M20a2).**
 
-Current cwd rules (not final): `cwd` must be non-empty, reject NUL and `..`;
-it is resolved inside the registered project directory and checked lexically
-and via realpath against symlink escape; the project directory must exist.
+Config: `{ command: non-empty string, args?: string[], cwd?: string,
+timeoutMs?: positive integer, outputLimitBytes?: positive integer }`.
+`command` and each arg reject NUL. Defaults: `args: []`, `cwd: "."`,
+`timeoutMs: 60000`, `outputLimitBytes: 65536` (64 KiB per stream).
 
-Final rules:
-
-- **Approved / implemented:** argv-only and `shell: false` are retained.
-  Defaults remain **60 s** timeout and **64 KiB per stream**, with stdout
-  `trimEnd()` becoming `{ message }` on success. A non-zero exit is a worker
-  failure. Timeout or output-cap violation kills the process tree; stderr is
-  never written into the Value.
-- **Planned (M20), R16:** remove the project-directory containment requirement.
-  `cwd` may point anywhere; the caller is responsible for path safety. The
-  precise relative-cwd base and remaining lexical checks are to be implemented
-  with this change; current `..` rejection is not the final statement.
-- **Planned (M20), R17:** both the timeout and per-stream output cap become
-  configurable: existing `worker.config.timeoutMs` and new
-  `worker.config.outputLimitBytes` (or equivalent final name). Defaults remain
-  60 s / 64 KiB. Exact validation beyond positive integer is TBD.
+- Spawning is argv-only with `shell: false`; the worker launches one
+  program/script file and is not a shell-scripting surface.
+- stdout `trimEnd()` becomes `{ message }` on success. A non-zero exit is a
+  worker failure. Timeout or output-cap violation kills the process tree;
+  stderr is never written into the Value. The configured output limit applies
+  to stdout and stderr separately.
+- `cwd` may point to any directory; the caller is responsible for path safety.
+  Relative values resolve against the daemon/process working directory and
+  absolute values are allowed. There is no `projectDirectory` requirement,
+  containment check or `..` rejection. Empty/NUL values are invalid; the path
+  must exist and be a directory (normal OS errors are wrapped as
+  `WorkerCwdError` with `invalid`, `missing`, `not-directory` or `unavailable`).
 - **Approved / implemented (D21b):** after killing, wait up to **5 s**
   (`KILL_GRACE`) for close and up to **2 s** for `taskkill` on Windows.
 - Failure codes currently distinguish `cwd`, `spawn`, `timeout`,
@@ -399,6 +393,8 @@ Final rules:
 
 ## 5. Spread
 
+**Approved / implemented (R23, M20a2).**
+
 Final config and behavior:
 
 ```text
@@ -409,13 +405,15 @@ Spread = {
 ```
 
 - `clone` copies the whole value to each target. Targets may be an ordered
-  BeeId list or a BeeId-keyed map; map values are ignored for clone.
+  BeeId list or a BeeId-keyed map; map values are ignored for clone. Ordered
+  list entries are emitted in order and may repeat a BeeId, emitting one copy
+  per entry.
 - `cleave` is a BeeId-keyed map to dot-path arrays. A part contains only the
-  listed paths, nested by dot path; a missing source path is an error.
-- **Planned (M20), R23:** an empty target set is allowed and behaves like a
-  terminal Bee with no next target (emits nothing). Duplicate target BeeIds are
-  allowed (in an ordered list, copies are emitted once per list entry). Cleave
-  may map a target to an empty path array; that part is `{}`.
+  listed paths, nested by dot path; a missing source path is an error. An empty
+  path array yields an empty part `{}`.
+- An empty target set (clone list, clone map or cleave map) is allowed and
+  behaves like a terminal Bee with no next target: it emits nothing and raises
+  no error.
 - Missing target bee, missing cleave read path, or target/part mismatch is a
   typed error and the whole emission is rejected before anything is sent;
   partial emission only occurs from per-target capacity failure (§11).
@@ -425,9 +423,6 @@ Spread = {
 - **Temporary (R9):** if one target receptor is full, that copy is dropped and
   logged while other copies continue. Final partial-failure policy is deferred
   to error handling (§13).
-
-Current code still rejects empty targets, duplicate list targets and empty
-cleave path arrays; those rejections are removed by R23.
 
 ## 6. Gather
 
@@ -533,7 +528,7 @@ Common final rules:
 
 ### 6.2 Current implementation notes (divergent)
 
-At HEAD `ac60d2d`:
+Current implementation (gather baseline origin `ac60d2d`):
 
 - `assemble` defaults to a single FIFO group or one keyed group; `count` is
   positive and exact. A keyed group that already has `count` entries of a type
@@ -1174,8 +1169,8 @@ Until replaced:
 | Codex probe | timeout 15 s; minimum version 0.166.0, reject startup if lower | Approved D16 |
 | ConversationStore lock | wait up to 2 s; stale lock 30 s | Approved D17 |
 | DSH inline images | Current 25 MiB cap silently skips excess/unreadable | Cap removal D18 Planned M20 |
-| Worker default timeout | 60 s, `worker.config.timeoutMs` | Approved R17 |
-| Worker per-stream output cap | Current fixed 64 KiB; configurable `worker.config.outputLimitBytes` (or equivalent) | Default approved R17; configurability Planned M20 |
+| Worker default timeout | 60000 ms, `worker.config.timeoutMs` positive integer | Approved R17; implemented |
+| Worker per-stream output cap | 65536 bytes (64 KiB), `worker.config.outputLimitBytes` positive integer | Approved R17; implemented M20a2 |
 | Worker kill cleanup | 5 s kill grace; 2 s `taskkill` wait | Approved D21b |
 | Code rule timeout | 100 ms synchronous | Approved D22 |
 | `Workspace.replace` | 10 s default settle wait | Existing owner-constrained behavior |
@@ -1225,9 +1220,11 @@ not an optional cleanup:
   assemble and `{}` in batch.
 - [ ] Forager prompt/read decoupling, projection, empty prompt sends nothing,
   no built-in reads.
-- [ ] Worker cwd outside project; configurable outputLimitBytes; timeout
-  already configurable.
-- [ ] Spread R23 relaxations.
+- [x] Worker cwd anywhere without project containment; configurable
+  `outputLimitBytes` default 65536; configurable `timeoutMs` default 60000
+  (M20a2 R16/R17).
+- [x] Spread R23 relaxations: empty target sets, duplicate ordered list
+  targets, empty cleave path arrays (M20a2 R23).
 - [x] `live.json` `runtime.minIntervalMs` default 500, per-Bee `minIntervalMs`,
   and `runtime.queueMax` default 1024 (M20 A1/A3).
 - [ ] Guard timeout `--guard-timeout-ms` default 120000 and host

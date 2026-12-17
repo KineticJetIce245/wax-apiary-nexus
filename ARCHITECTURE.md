@@ -108,7 +108,7 @@ asserts, optional read fallbacks and an optional reply filter. Write-back
 merges the accepted reply into the Pheromone value in place; an independent
 drop list removes fields after merge. Built-in kinds cover model execution
 (`forager`), local argv execution (`worker`), selection (`condition`), bounded
-iteration support (`counter` internally), human waits (`user`), fan-out
+iteration support (`counter`), human waits (`user`), fan-out
 (`spread`) and fan-in (`gather`). Exact per-kind defaults and config belong in
 [DESIGN-DETAILS.md](DESIGN-DETAILS.md).
 

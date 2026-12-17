@@ -103,20 +103,21 @@ rejected, not migrated. There is no revision field, CAS or lease.
 
 - `bees` is a non-empty map keyed by bee id; `bindings` and `beelines` are maps
   keyed by their ids. `outgoing` and beeline sources must agree.
-- A control bee (condition/spread/gather/user) may have no binding. A bee with
-  no outgoing beeline is terminal.
+- A control bee (condition/counter/spread/gather/user) may have no binding. A
+  bee with no outgoing beeline is terminal.
 - Spread has no beelines: its targets live in `config.targets`. Gather has one
   receptor and at most one normal outgoing beeline. Condition has exactly two
-  outgoing beelines, `when: "true"` and `when: "false"`. Other bees have at
-  most one outgoing beeline.
+  outgoing beelines, `when: "true"` and `when: "false"`. Counter has exactly
+  two outgoing beelines, `when: "continue"` and `when: "done"`. Other
+  non-spread bees have at most one outgoing beeline and no `when` outcome.
 - `live.json` and `HiveTemplate` tolerate unknown top-level fields (they are
   ignored and not preserved); nested objects/schedules/params/config reject
   unknown fields (approved). Honey v2 is strict everywhere and fails closed.
-- **Planned (M20 A1/A3) runtime fields:** final `live.json` adds optional
+- **Runtime fields (M20 A1/A3, implemented):** `live.json` accepts optional
   `runtime: { minIntervalMs?: positive integer, queueMax?: positive integer }`
   with defaults **500** and **1024**, plus optional per-Bee `minIntervalMs`
-  overriding the runtime pacing default. Current `live.json` does not yet
-  accept these fields.
+  overriding the runtime pacing default. Values are positive integers with no
+  hard `>= 1000` floor; `runtime` rejects unknown fields.
 - The final gather shape includes the reserved `default` type shown above
   (**Planned M20**, see §3.2). The current code has no `default`.
 - `liveId` is at most 128 characters and safe as a path segment. `templateId`
@@ -130,12 +131,13 @@ rejected, not migrated. There is no revision field, CAS or lease.
 ```text
 Bee = {
   beeId,
-  kind,          // forager | worker | condition | spread | gather | user
+  kind,          // forager | worker | condition | counter | spread | gather | user
   config,
   reads?,        // dot paths needed from the value
   writes?,       // dot paths required in the filtered reply
   fallback?,     // static values for missing read paths
   filter?,       // { allow?: dotPath[], deny?: dotPath[] }
+  minIntervalMs?,// positive integer; overrides runtime.minIntervalMs
   outgoing: [beelineId],
   roleLabel?,    // comment/label only; max 256
   sessionMode?   // reuse | fresh_once | always_fresh
@@ -202,10 +204,11 @@ Bee = {
     does not read or write `<daemonDir>/graph-bindings.json`; the old file is
     left untouched on disk for a later owner decision. Current load-time
     creation/mapping behavior is not final.
-- `counter` is an internal runtime kind only (`continue`/`done` branches); it
-  is not expressible in `live.json`. Internal loop safety uses condition plus
-  receptor overflow. Current `live.json` cannot express per-Bee pacing or
-  composition defaults; the planned fields are in §6 and DESIGN-DETAILS.
+- `counter` is a control Bee with config `{ max: positive integer, step?:
+  positive integer }` (`step` defaults to 1) and exactly two outgoing beelines,
+  `when: "continue"` and `when: "done"`. Each activation adds `step` to its
+  persisted count and branches `done` once `count >= max`, else `continue`.
+  Internal loop safety also uses condition plus receptor overflow.
 
 ### 3.1 Spread config
 
@@ -369,13 +372,14 @@ targets a Bee and fires `at` (ISO instant) or `everyMs >= 1000`.
 ## 4. Beeline
 
 ```text
-Beeline = { beelineId, fromBee, toBee, when?: "true" | "false" }
+Beeline = { beelineId, fromBee, toBee,
+            when?: "true" | "false" | "continue" | "done" }
 ```
 
-- `beelineId` unique in the LiveHive. `when` is a condition outcome only; normal
-  edges have no outcome label and there is no spread/gather branch.
-- Runtime internal `counter` uses `continue`/`done`, not expressible in
-  `live.json`. A beeline is static, not session/runtime ownership.
+- `beelineId` unique in the LiveHive. `when` is a branch outcome only:
+  condition beelines use `true`/`false`, counter beelines use
+  `continue`/`done`. Normal edges have no outcome label and there is no
+  spread/gather branch. A beeline is static, not session/runtime ownership.
 
 ## 5. Session, admission and bindings
 
@@ -436,16 +440,15 @@ Beeline = { beelineId, fromBee, toBee, when?: "true" | "false" }
   lineage or run record.
 - Rest blocks on active/pending/receptor/hover and gather incomplete
   packets/non-empty batch queues; it is an observation, not delivery completion.
-- Pacing `minIntervalMs`: current default 1000 ms with hard minimum 1000,
-  runtime internal. **Planned (M20 A1/A3), R12:** default **500 ms** through
+- Pacing `minIntervalMs` (R12, implemented): default **500 ms** through
   `live.json` `runtime.minIntervalMs`, with optional per-Bee `minIntervalMs`
   override; both positive integers and no hard >=1000 floor. There is no
   separate pacing config-file key.
 - Receptor `queueMax` default **1024** approved (D2); active/pending excluded.
-  Final `live.json` runtime default field is `runtime.queueMax` (positive
-  integer, default 1024; **Planned M20 A1/A3**). Current overflow policy default
-  reject (429 full), optional block outside lock (429 block timeout after
-  default 30 s); final defaults/waiter ordering D6/D7 deferred to error
+  Configured through the `live.json` `runtime.queueMax` field (positive
+  integer, default 1024; implemented M20 A1/A3). Current overflow policy
+  default reject (429 full), optional block outside lock (429 block timeout
+  after default 30 s); final defaults/waiter ordering D6/D7 deferred to error
   handling/TBD.
 - `queueTtlMs` approved semantics: only receptor waiting entries expire from
   enqueue instant; pending/active never expire (R10). Default D3 deferred/TBD;

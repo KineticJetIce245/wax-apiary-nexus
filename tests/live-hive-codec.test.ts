@@ -57,8 +57,9 @@ test('LiveHive -> CompositionDefinition preserves ids, kinds, edges and graphRev
     ],
   );
   assert.deepEqual(composition.triggers, []);
-  assert.equal(composition.nodes.get('draft')?.minIntervalMs, 1_000);
-  assert.equal(composition.defaults.minIntervalMs, 1_000);
+  assert.equal(composition.nodes.get('draft')?.minIntervalMs, 500);
+  assert.equal(composition.defaults.minIntervalMs, 500);
+  assert.equal(composition.defaults.queueMax, 1024);
 });
 
 test('LiveHive -> CompositionDefinition is deterministic and tracks config changes', () => {

@@ -49,10 +49,10 @@ export function parseDefaults(value: unknown, issues: string[]): CompositionDefa
   pushUnknownFields(value, ['minIntervalMs', 'queueMax', 'queueTtlMs'], 'defaults', issues);
 
   if (value['minIntervalMs'] !== undefined) {
-    if (isPositiveInteger(value['minIntervalMs']) && value['minIntervalMs'] >= 1000) {
+    if (isPositiveInteger(value['minIntervalMs'])) {
       defaults.minIntervalMs = value['minIntervalMs'];
     } else {
-      issues.push('defaults.minIntervalMs: expected an integer >= 1000');
+      issues.push('defaults.minIntervalMs: expected a positive integer');
     }
   }
   if (value['queueMax'] !== undefined) {
@@ -171,8 +171,8 @@ function parseNodeHeader(
     return null;
   }
   const minIntervalMs = raw['minIntervalMs'] ?? defaults.minIntervalMs;
-  if (!isPositiveInteger(minIntervalMs) || minIntervalMs < 1000) {
-    issues.push(`${path}.minIntervalMs: expected an integer >= 1000`);
+  if (!isPositiveInteger(minIntervalMs)) {
+    issues.push(`${path}.minIntervalMs: expected a positive integer`);
     return null;
   }
   const config = raw['config'];

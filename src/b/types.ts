@@ -6,12 +6,15 @@ export const BEE_KINDS = [
   'forager',
   'worker',
   'condition',
+  'counter',
   'spread',
   'gather',
   'user',
 ] as const;
 
 export type BeeKind = (typeof BEE_KINDS)[number];
+
+export type BeelineWhen = 'true' | 'false' | 'continue' | 'done';
 
 export const SESSION_MODES = ['reuse', 'fresh_once', 'always_fresh'] as const;
 
@@ -36,6 +39,8 @@ export interface Bee {
   readonly fallback?: Readonly<Record<string, JsonValue>>;
   /** Optional output gate applied before the writes check. */
   readonly filter?: FilterConfig;
+  /** Optional per-Bee pacing override in milliseconds; positive integer. */
+  readonly minIntervalMs?: number;
   /** Beeline ids whose `fromBee` is this bee. */
   readonly outgoing: readonly string[];
   /** Human-readable only; it never participates in routing or binding. */
@@ -48,10 +53,11 @@ export interface Beeline {
   readonly fromBee: string;
   readonly toBee: string;
   /**
-   * Condition outcome only (`true` or `false`). A normal edge has no outcome
+   * Branch outcome: `true`/`false` for a condition beeline and
+   * `continue`/`done` for a counter beeline. A normal edge has no outcome
    * label, and a spread's targets live in its config rather than in beelines.
    */
-  readonly when?: 'true' | 'false';
+  readonly when?: BeelineWhen;
 }
 
 /**
@@ -83,6 +89,11 @@ export interface LiveHive extends HiveGraph {
   /** beeId -> sessionId; only bees that need a native session appear here. */
   readonly bindings: Readonly<Record<string, string>>;
   readonly schedules?: readonly Schedule[];
+  /** Composition-wide runtime defaults; omitted fields use runtime defaults. */
+  readonly runtime?: {
+    readonly minIntervalMs?: number;
+    readonly queueMax?: number;
+  };
 }
 
 /** A saved graph plus per-bee default session parameters. */

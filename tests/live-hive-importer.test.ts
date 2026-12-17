@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import {
   fromCompositionDefinition,
-  LiveHiveCodecError,
+  toCompositionDefinition,
 } from '../src/b/live-hive-codec.js';
 import type { GraphBindings } from '../src/graph/binding.js';
 import { parseComposition } from '../src/runtime/index.js';
@@ -158,9 +158,24 @@ test('importer copies composition triggers into schedules', () => {
   ]);
 });
 
-test('importer rejects unsupported counter nodes', () => {
-  assert.throws(
-    () => fromCompositionDefinition(composition(true)),
-    LiveHiveCodecError,
-  );
+test('importer accepts counter nodes and their continue/done beelines', () => {
+  const source = composition(true);
+  const live = fromCompositionDefinition(source);
+
+  assert.equal(live.bees['count']?.kind, 'counter');
+  assert.deepEqual(live.bees['count']?.config, { max: 1, step: 1 });
+  assert.deepEqual(live.bees['count']?.outgoing, ['count-continue', 'count-done']);
+  assert.deepEqual(live.beelines['count-continue'], {
+    fromBee: 'count',
+    toBee: 'done',
+    when: 'continue',
+  });
+  assert.deepEqual(live.beelines['count-done'], {
+    fromBee: 'count',
+    toBee: 'done',
+    when: 'done',
+  });
+  assert.equal(live.runtime, undefined);
+  assert.equal(live.bees['start']?.minIntervalMs, undefined);
+  assert.equal(toCompositionDefinition(live).graphRevision, source.graphRevision);
 });

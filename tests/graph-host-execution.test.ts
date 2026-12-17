@@ -72,7 +72,7 @@ class ThrowingTouchRegistry extends SessionRegistry {
   }
 }
 
-/** A parsed definition with the production 1000ms pacing on every Bee. */
+/** A parsed definition with 1000ms pacing pinned on every Bee. */
 function pacedDefinition(
   id: string,
   nodes: Record<string, unknown>,

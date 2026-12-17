@@ -2,6 +2,7 @@ import {
   parseGatherConfig,
   parseSpreadConfig,
 } from '../runtime/definition-flow-config.js';
+import { parseCounterConfig } from '../runtime/definition-task-config.js';
 import { validateGraphFlow } from './flow-validation.js';
 import { parseBeeIo } from './io-validation.js';
 import { parseSchedules } from './schedule-validation.js';
@@ -11,6 +12,7 @@ import {
   type Bee,
   type BeeKind,
   type Beeline,
+  type BeelineWhen,
   type HiveGraph,
   type HiveTemplate,
   type LiveHive,
@@ -31,6 +33,7 @@ const BEE_FIELDS = [
   'writes',
   'fallback',
   'filter',
+  'minIntervalMs',
 ] as const;
 
 /** Structural validation for the two B documents; no semantic graph mapping. */
@@ -51,6 +54,7 @@ export function parseLiveHive(input: unknown): LiveHive {
   const graph = parseHiveGraph(input, 'live', issues);
   const bindings = parseBindings(input['bindings'], graph.bees, issues);
   const schedules = parseSchedules(input['schedules'], graph.bees, 'live.schedules', issues);
+  const runtime = parseRuntime(input['runtime'], issues);
   if (issues.length > 0) {
     throw new BObjectValidationError(issues);
   }
@@ -61,6 +65,7 @@ export function parseLiveHive(input: unknown): LiveHive {
     beelines: graph.beelines,
     bindings,
     ...(schedules === undefined ? {} : { schedules }),
+    ...(runtime === undefined ? {} : { runtime }),
   };
 }
 
@@ -178,6 +183,11 @@ function parseBee(input: unknown, path: string, issues: string[]): Bee | undefin
   const roleLabel = optionalString(input['roleLabel'], `${path}.roleLabel`, issues, MAX_LABEL_LENGTH);
   const sessionMode = parseSessionMode(input['sessionMode'], path, issues);
   const io = parseBeeIo(input, path, issues);
+  const minIntervalMs = optionalPositiveInteger(
+    input['minIntervalMs'],
+    `${path}.minIntervalMs`,
+    issues,
+  );
   const controlConfig = validateControlConfig(kind, config, `${path}.config`, issues);
   const parts = completeBeeParts(kind, config, outgoing, io, controlConfig);
   if (parts === undefined) {
@@ -188,6 +198,7 @@ function parseBee(input: unknown, path: string, issues: string[]): Bee | undefin
     config: parts.config,
     outgoing: parts.outgoing,
     ...parts.io,
+    ...(minIntervalMs === undefined ? {} : { minIntervalMs }),
     ...(roleLabel === undefined ? {} : { roleLabel }),
     ...(sessionMode === undefined ? {} : { sessionMode }),
   };
@@ -251,8 +262,8 @@ function parseBeeline(input: unknown, path: string, issues: string[]): Beeline |
   const fromBee = requireString(input['fromBee'], `${path}.fromBee`, issues);
   const toBee = requireString(input['toBee'], `${path}.toBee`, issues);
   const when = input['when'];
-  if (when !== undefined && when !== 'true' && when !== 'false') {
-    issues.push(`${path}.when: expected 'true' or 'false'`);
+  if (when !== undefined && !isBeelineWhen(when)) {
+    issues.push(`${path}.when: expected 'true', 'false', 'continue' or 'done'`);
   }
   if (fromBee === undefined || toBee === undefined) {
     return undefined;
@@ -260,7 +271,44 @@ function parseBeeline(input: unknown, path: string, issues: string[]): Beeline |
   return {
     fromBee,
     toBee,
-    ...(when === 'true' || when === 'false' ? { when } : {}),
+    ...(isBeelineWhen(when) ? { when } : {}),
+  };
+}
+
+function isBeelineWhen(value: unknown): value is BeelineWhen {
+  return (
+    value === 'true' ||
+    value === 'false' ||
+    value === 'continue' ||
+    value === 'done'
+  );
+}
+
+function parseRuntime(
+  input: unknown,
+  issues: string[],
+): NonNullable<LiveHive['runtime']> | undefined {
+  if (input === undefined) {
+    return undefined;
+  }
+  if (!isRecord(input)) {
+    issues.push('live.runtime: expected an object');
+    return undefined;
+  }
+  assertExactFields(input, ['minIntervalMs', 'queueMax'], 'live.runtime', issues);
+  const minIntervalMs = optionalPositiveInteger(
+    input['minIntervalMs'],
+    'live.runtime.minIntervalMs',
+    issues,
+  );
+  const queueMax = optionalPositiveInteger(
+    input['queueMax'],
+    'live.runtime.queueMax',
+    issues,
+  );
+  return {
+    ...(minIntervalMs === undefined ? {} : { minIntervalMs }),
+    ...(queueMax === undefined ? {} : { queueMax }),
   };
 }
 
@@ -328,9 +376,10 @@ function parseConfig(
 }
 
 /**
- * Spread and gather are the only kinds whose config is part of the B contract.
- * Validate them here with the same parser the runtime uses, so an old
- * `branches`/`required`/`combine` document fails before it reaches the codec.
+ * Spread, gather and counter configs are part of the B contract. Validate them
+ * here with the same parsers the runtime uses, so an old
+ * `branches`/`required`/`combine` document or a bad counter config fails
+ * before it reaches the codec.
  */
 function validateControlConfig(
   kind: unknown,
@@ -338,12 +387,19 @@ function validateControlConfig(
   path: string,
   issues: string[],
 ): boolean {
-  if (config === undefined || (kind !== 'spread' && kind !== 'gather')) {
+  if (config === undefined) {
     return true;
   }
-  return kind === 'spread'
-    ? parseSpreadConfig({ ...config }, path, issues) !== null
-    : parseGatherConfig({ ...config }, path, issues) !== null;
+  if (kind === 'spread') {
+    return parseSpreadConfig({ ...config }, path, issues) !== null;
+  }
+  if (kind === 'gather') {
+    return parseGatherConfig({ ...config }, path, issues) !== null;
+  }
+  if (kind === 'counter') {
+    return parseCounterConfig({ ...config }, path, issues) !== null;
+  }
+  return true;
 }
 
 function parseOutgoing(
@@ -408,6 +464,21 @@ function optionalString(
     return undefined;
   }
   return requireString(input, path, issues, maxLength);
+}
+
+function optionalPositiveInteger(
+  input: unknown,
+  path: string,
+  issues: string[],
+): number | undefined {
+  if (input === undefined) {
+    return undefined;
+  }
+  if (typeof input !== 'number' || !Number.isInteger(input) || input <= 0) {
+    issues.push(`${path}: expected a positive integer`);
+    return undefined;
+  }
+  return input;
 }
 
 function assertExactFields(

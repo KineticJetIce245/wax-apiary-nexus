@@ -1,9 +1,19 @@
-import type { Bee, Beeline } from './types.js';
+import type { Bee, BeeKind, Beeline, BeelineWhen } from './types.js';
+
+type BranchKind = Extract<BeeKind, 'condition' | 'counter'>;
+
+/** The two outcome labels a branched control bee must provide. */
+export function branchLabels(
+  kind: BranchKind,
+): readonly [BeelineWhen, BeelineWhen] {
+  return kind === 'condition' ? ['true', 'false'] : ['continue', 'done'];
+}
 
 /**
  * Semantic graph checks for a B document: outgoing/beeline agreement, the
- * condition true/false pair, the spread target list and per-kind edge limits.
- * Spread/gather config *shape* is validated separately in `validation.ts`.
+ * condition true/false pair, the counter continue/done pair, the spread target
+ * list and per-kind edge limits. Spread/gather/counter config *shape* is
+ * validated separately in `validation.ts`.
  */
 export function validateGraphFlow(
   bees: Readonly<Record<string, Bee>>,
@@ -62,7 +72,10 @@ function validateEndpoints(
   }
 }
 
-/** A spread has no beelines; a condition has exactly true/false; others at most one. */
+/**
+ * A spread has no beelines; condition and counter have exactly one beeline per
+ * branch label; others have at most one outgoing beeline.
+ */
 function validateBeeFlow(
   beeId: string,
   bee: Bee,
@@ -82,20 +95,8 @@ function validateBeeFlow(
     }
     return;
   }
-  if (bee.kind === 'condition') {
-    for (const label of ['true', 'false'] as const) {
-      const count = outgoing.filter(({ line }) => line.when === label).length;
-      if (count !== 1) {
-        issues.push(
-          `${path}.bees.${beeId}: expected exactly one '${label}' outgoing beeline, found ${String(count)}`,
-        );
-      }
-    }
-    if (outgoing.length !== 2) {
-      issues.push(
-        `${path}.bees.${beeId}: a condition bee has exactly two outgoing beelines`,
-      );
-    }
+  if (bee.kind === 'condition' || bee.kind === 'counter') {
+    validateBranchedBee(beeId, bee.kind, outgoing, path, issues);
     return;
   }
   if (outgoing.length > 1) {
@@ -105,7 +106,30 @@ function validateBeeFlow(
   }
 }
 
-/** Only a condition may carry an outcome, and only `true` or `false`. */
+function validateBranchedBee(
+  beeId: string,
+  kind: BranchKind,
+  outgoing: readonly { beelineId: string; line: Beeline }[],
+  path: string,
+  issues: string[],
+): void {
+  const labels = branchLabels(kind);
+  for (const label of labels) {
+    const count = outgoing.filter(({ line }) => line.when === label).length;
+    if (count !== 1) {
+      issues.push(
+        `${path}.bees.${beeId}: expected exactly one '${label}' outgoing beeline, found ${String(count)}`,
+      );
+    }
+  }
+  if (outgoing.length !== labels.length) {
+    issues.push(
+      `${path}.bees.${beeId}: a ${kind} bee has exactly two outgoing beelines`,
+    );
+  }
+}
+
+/** Only condition/counter beelines carry an outcome, and only their labels. */
 function validateBeelineOutcome(
   beelineId: string,
   line: Beeline,
@@ -122,17 +146,18 @@ function validateBeelineOutcome(
     );
     return;
   }
-  if (source.kind === 'condition') {
-    if (line.when !== 'true' && line.when !== 'false') {
+  if (source.kind === 'condition' || source.kind === 'counter') {
+    const labels = branchLabels(source.kind);
+    if (line.when !== labels[0] && line.when !== labels[1]) {
       issues.push(
-        `${path}.beelines.${beelineId}.when: expected 'true' or 'false' for a condition beeline`,
+        `${path}.beelines.${beelineId}.when: expected '${labels[0]}' or '${labels[1]}' for a ${source.kind} beeline`,
       );
     }
     return;
   }
   if (line.when !== undefined) {
     issues.push(
-      `${path}.beelines.${beelineId}.when: only a condition beeline may carry an outcome`,
+      `${path}.beelines.${beelineId}.when: only a condition or counter beeline may carry an outcome`,
     );
   }
 }

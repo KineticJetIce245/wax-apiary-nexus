@@ -39,8 +39,8 @@ test('parses a minimal composition and treats a node without an outgoing edge as
   const start = composition.nodes.get('start');
   assert.ok(start !== undefined);
   assert.equal(start.kind, 'forager');
-  assert.equal(start.minIntervalMs, 1000);
-  assert.equal(composition.defaults.minIntervalMs, 1000);
+  assert.equal(start.minIntervalMs, 500);
+  assert.equal(composition.defaults.minIntervalMs, 500);
   assert.equal(composition.defaults.queueMax, 1024);
 });
 
@@ -110,8 +110,26 @@ test('rejects unknown template placeholders in a forager prompt', () => {
   assert.ok(issues.some((issue) => issue.includes("'{{task}}'")));
 });
 
-test('requires minIntervalMs to be at least 1000 on nodes and defaults', () => {
-  const nodeIssues = issuesOf(
+test('accepts positive minIntervalMs on nodes and defaults without a 1000 floor', () => {
+  const nodeOne = parseComposition(
+    minimal({
+      nodes: {
+        start: {
+          kind: 'forager',
+          config: { connection: 'codex', prompt: 'p' },
+          minIntervalMs: 1,
+        },
+      },
+    }),
+  );
+  assert.equal(nodeOne.nodes.get('start')?.minIntervalMs, 1);
+  assert.equal(nodeOne.defaults.minIntervalMs, 500);
+
+  const defaultOne = parseComposition(minimal({ defaults: { minIntervalMs: 1 } }));
+  assert.equal(defaultOne.defaults.minIntervalMs, 1);
+  assert.equal(defaultOne.nodes.get('start')?.minIntervalMs, 1);
+
+  const accepted = parseComposition(
     minimal({
       nodes: {
         start: {
@@ -120,12 +138,37 @@ test('requires minIntervalMs to be at least 1000 on nodes and defaults', () => {
           minIntervalMs: 999,
         },
       },
+      defaults: { minIntervalMs: 999 },
     }),
   );
-  const defaultIssues = issuesOf(minimal({ defaults: { minIntervalMs: 10 } }));
+  assert.equal(accepted.nodes.get('start')?.minIntervalMs, 999);
+  assert.equal(accepted.defaults.minIntervalMs, 999);
+});
 
-  assert.ok(nodeIssues.some((issue) => issue.includes('minIntervalMs: expected an integer >= 1000')));
-  assert.ok(defaultIssues.some((issue) => issue.includes('defaults.minIntervalMs')));
+test('rejects non-positive minIntervalMs on nodes and defaults', () => {
+  const nodeIssues = issuesOf(
+    minimal({
+      nodes: {
+        start: {
+          kind: 'forager',
+          config: { connection: 'codex', prompt: 'p' },
+          minIntervalMs: 0,
+        },
+      },
+    }),
+  );
+  const defaultIssues = issuesOf(minimal({ defaults: { minIntervalMs: -1 } }));
+
+  assert.ok(
+    nodeIssues.some((issue) =>
+      issue.includes('nodes.start.minIntervalMs: expected a positive integer'),
+    ),
+  );
+  assert.ok(
+    defaultIssues.some((issue) =>
+      issue.includes('defaults.minIntervalMs: expected a positive integer'),
+    ),
+  );
 });
 
 test('rejects a forager edge that carries when', () => {

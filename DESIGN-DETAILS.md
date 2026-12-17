@@ -94,23 +94,26 @@ LiveHive = {
   bees: { [beeId]: Bee },
   beelines: { [beelineId]: Beeline },
   bindings: { [beeId]: sessionId },
-  schedules?: Schedule[]
+  schedules?: Schedule[],
+  runtime?: { minIntervalMs?: positive integer, queueMax?: positive integer }
 }
 
 Bee = {
   beeId: record key,
-  kind: "forager" | "worker" | "condition" | "spread" | "gather" | "user",
+  kind: "forager" | "worker" | "condition" | "counter" | "spread" | "gather" | "user",
   config: object,
   reads?: dotPath[],
   writes?: dotPath[],
   fallback?: { [dotPath]: JsonValue },
   filter?: { allow?: dotPath[], deny?: dotPath[] },
+  minIntervalMs?: positive integer,
   outgoing: beelineId[],
   roleLabel?: string,
   sessionMode?: "reuse" | "fresh_once" | "always_fresh"
 }
 
-Beeline = { fromBee: beeId, toBee: beeId, when?: "true" | "false" }
+Beeline = { fromBee: beeId, toBee: beeId,
+            when?: "true" | "false" | "continue" | "done" }
 ```
 
 - `live.json` is the only persisted home of explicit topology and bindings.
@@ -123,20 +126,23 @@ Beeline = { fromBee: beeId, toBee: beeId, when?: "true" | "false" }
 - No bee may require a binding unless it is a `forager`; control bees have no
   session binding.
 - A spread has no outgoing beelines; its targets live in `config.targets`.
-  Condition has exactly one `true` and one `false` outgoing beeline. Other
-  bees have at most one outgoing beeline. `when` is legal only on condition
-  beelines and only `true`/`false`.
-- There is no `counter` kind in `live.json`. The internal runtime supports a
-  `counter`, but the public codec rejects it; public loop safety uses
-  `condition` plus receptor overflow.
+  Condition has exactly one `true` and one `false` outgoing beeline. Counter
+  has exactly one `continue` and one `done` outgoing beeline. Other non-spread
+  bees have at most one outgoing beeline and no `when`. `when` is legal only
+  on condition beelines (`true`/`false`) and counter beelines
+  (`continue`/`done`).
+- `counter` is a public control Bee kind with config `{ max: positive integer,
+  step?: positive integer }` (`step` defaults to 1), and exactly two outgoing
+  beelines, one `continue` and one `done`; its persisted count lives in field
+  node state (§2.4, §3.4).
 - No `graphRevision` is stored in `live.json`. The runtime computes an internal
   content revision for Honey compatibility checks only.
-- **Planned (M20 A1/A3) runtime configuration fields:** final `live.json` adds
-  an optional `runtime` object with `runtime.minIntervalMs` (default **500**)
-  and `runtime.queueMax` (default **1024**), plus optional per-Bee
+- **Runtime configuration fields (M20 A1/A3, implemented):** `live.json`
+  accepts an optional `runtime` object with `runtime.minIntervalMs` (default
+  **500**) and `runtime.queueMax` (default **1024**), plus optional per-Bee
   `minIntervalMs` overriding the runtime pacing default. Values are positive
-  integers; no hard `>= 1000` pacing floor remains. Current code has neither
-  `runtime` nor per-Bee `minIntervalMs` in `live.json`.
+  integers; no hard `>= 1000` pacing floor remains. The `runtime` object is
+  strict and accepts only `minIntervalMs` and `queueMax` (not `queueTtlMs`).
 - **Top-level leniency:** unknown top-level fields in `live.json` and
   `HiveTemplate` are tolerated (ignored and not preserved on rewrite). Nested
   objects — bees, beelines, schedules, session params and config subobjects —
@@ -228,10 +234,11 @@ Schedule = { scheduleId: string, targetBee: beeId, at: string } // exactly one
   `everyMs >= 1000`, ISO instant shape, duplicate paths/beelines, ID patterns,
   live/template schema version, graph edge constraints, worker fields and
   control config shapes.
-- **Counter (internal runtime):** `{ max: positive integer, step?: positive
-  integer, default 1 }`; each activation adds `step` to its stored count and
-  branches `done` once `count >= max`, else `continue`. Not expressible in
-  `live.json`.
+- **Counter:** `{ max: positive integer, step?: positive integer, default 1 }`;
+  each activation adds `step` to its stored count and branches `done` once
+  `count >= max`, else `continue`. Public in `live.json` with exactly two
+  outgoing beelines, one `continue` and one `done`; unknown config fields are
+  rejected.
 
 ## 3. Bee kinds and configuration
 
@@ -244,7 +251,7 @@ Current built-in `reads`/`writes`:
 | forager | `["message"]` | `["message"]` |
 | worker | `[]` | `["message"]` |
 | condition | `[]` | `[]` |
-| counter (internal) | `[]` | `[]` |
+| counter | `[]` | `[]` |
 | user | `[]` | `[]` |
 | spread | `[]` | `[]` |
 | gather | `[]` | `[]` |
@@ -328,8 +335,10 @@ Final rules:
 - **Condition:** config `{ when: Rule }`. Resolves its declared reads, evaluates
   `when` against the value, produces no new Value, and moves the same
   Pheromone along the `true` or `false` beeline. Not an output-producing Bee.
-- **Counter (internal only):** see §2.4. Branches `continue`/`done`; persisted
-  count lives in field node state. Not expressible in `live.json`.
+- **Counter:** config `{ max: positive integer, step?: positive integer (default
+  1) }`, with exactly one `continue` and one `done` outgoing beeline. Each
+  activation adds `step` to its persisted count and branches `done` once
+  `count >= max`, else `continue`. Not an output-producing Bee. See §2.4.
 - **User:** config `{ modality, prompt: non-empty string, choices? }`. Current
   modalities: `text`, `message`, `choice`, `yes-no`, `image`, `file`.
   `choice` requires a non-empty list of unique non-empty strings; `choices` is
@@ -572,22 +581,18 @@ At HEAD `ac60d2d`:
 
 ### 7.2 Pacing and receptor policies
 
-- **Current / temporary:** `minIntervalMs` defaults to **1000 ms** and the
-  parser rejects values below 1000 for both composition default and per-node
-  override. `live.json` cannot express per-node pacing; the internal runtime
-  default applies. Pacing is measured from `lastActivatedAt`; if the next
-  activation is early, the Bee schedules its own timer and ends the current
-  drain round.
-- **Planned (M20 A1/A3), R12:** default `minIntervalMs` becomes **500 ms**,
-  configured through `live.json` runtime default field `runtime.minIntervalMs`
-  and optional per-Bee `minIntervalMs` override (both positive integers), and
-  drops the hard floor of 1000. There is no separate pacing config-file key.
-- **queueMax:** receptor waiting-entry capacity, default **1024**
-  (approved D2). Active and pending do not count. `reject` refuses a new entry
-  with typed full error; `block` waits outside the state lock for capacity.
-  Current `queueMax` is an internal runtime default only, not expressible in
-  `live.json`. **Planned (M20 A1/A3):** expose it through the `live.json`
-  runtime default field `runtime.queueMax` (positive integer, default **1024**).
+- **Pacing (R12, implemented):** `minIntervalMs` defaults to **500 ms**,
+  configured through `live.json` `runtime.minIntervalMs` and optional per-Bee
+  `minIntervalMs` override (both positive integers with no hard `>= 1000`
+  floor). There is no separate pacing config-file key. Pacing is measured
+  from `lastActivatedAt`; if the next activation is early, the Bee schedules
+  its own timer and ends the current drain round.
+- **queueMax (D2, implemented):** receptor waiting-entry capacity, default
+  **1024**. Active and pending do not count. `reject` refuses a new entry with
+  typed full error; `block` waits outside the state lock for capacity.
+  Configured through `live.json` `runtime.queueMax` (positive integer, default
+  **1024**); `runtime` rejects unknown fields and `queueTtlMs` is not part of
+  the public runtime object.
 - **queueTtlMs:** approved semantics (R10) are that it expires only receptor
   waiting entries, measured from each entry's `enqueuedAt`; pending, active,
   hovers and gather accumulations never expire. Default D3 is deferred to error
@@ -1146,8 +1151,8 @@ Until replaced:
 
 | Area | Default / rule | Status |
 | --- | --- | --- |
-| Runtime `queueMax` | Current 1024 internal only; final `live.json` `runtime.queueMax` default 1024 | Default approved D2; config Planned M20 A1/A3 |
-| Runtime `minIntervalMs` | Current 1000 ms, hard minimum 1000; final `live.json` `runtime.minIntervalMs` default 500 ms, optional per-Bee `minIntervalMs`, no hard 1000 floor | Current temporary; final R12 Planned M20 A1/A3 |
+| Runtime `queueMax` | `live.json` `runtime.queueMax` positive integer, default 1024; internal runtime default 1024 | Approved D2; implemented M20 A1/A3 |
+| Runtime `minIntervalMs` | `live.json` `runtime.minIntervalMs` positive integer, default 500 ms; optional per-Bee `minIntervalMs` override; no hard 1000 floor | Approved R12; implemented M20 A1/A3 |
 | Runtime `queueTtlMs` | Current 7 days (604800000 ms), only receptor waiting entries expire | Semantics R10 approved; default D3 TBD |
 | Gather `typeQueueMax` | 256; batch only | Batch default D4 approved; assemble exclusion Planned M20/R5 |
 | Gather `assembleQueueMax` | Positive integer, default 256; incomplete packets/groups across all keys for that gather; overflow typed `GatherInputError` log + drop | Planned M20 B2 |
@@ -1223,9 +1228,10 @@ not an optional cleanup:
 - [ ] Worker cwd outside project; configurable outputLimitBytes; timeout
   already configurable.
 - [ ] Spread R23 relaxations.
-- [ ] `live.json` `runtime.minIntervalMs` default 500, per-Bee `minIntervalMs`,
-  and `runtime.queueMax` default 1024; guard timeout `--guard-timeout-ms`
-  default 120000 and host `--max-wait-ms` default 30000.
+- [x] `live.json` `runtime.minIntervalMs` default 500, per-Bee `minIntervalMs`,
+  and `runtime.queueMax` default 1024 (M20 A1/A3).
+- [ ] Guard timeout `--guard-timeout-ms` default 120000 and host
+  `--max-wait-ms` default 30000.
 - [ ] `fresh_once` lazy creation -> write `bindings[nodeId] = sessionId` into
   `live.json` after first successful trigger, stop reading/writing
   `graph-bindings.json` and leave the old file untouched; remove busy checks

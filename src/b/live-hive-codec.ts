@@ -1,5 +1,9 @@
 import type { GraphBindings } from '../graph/binding.js';
 import {
+  DEFAULT_MIN_INTERVAL_MS,
+  DEFAULT_QUEUE_MAX,
+} from '../runtime/definition-constants.js';
+import {
   parseComposition,
   type CompositionDefinition,
   type EdgeDefinition,
@@ -7,8 +11,16 @@ import {
   type NodeDefinition,
   type SpreadConfig,
 } from '../runtime/index.js';
+import { branchLabels } from './flow-validation.js';
 import { parseLiveHive } from './validation.js';
-import type { Bee, BeeKind, Beeline, LiveHive, SessionMode } from './types.js';
+import type {
+  Bee,
+  BeeKind,
+  Beeline,
+  BeelineWhen,
+  LiveHive,
+  SessionMode,
+} from './types.js';
 
 /** A LiveHive that cannot be expressed as the existing composition schema. */
 export class LiveHiveCodecError extends Error {
@@ -20,12 +32,14 @@ export class LiveHiveCodecError extends Error {
 
 /**
  * Map a LiveHive to the runtime's CompositionDefinition. Beelines become
- * normal edges; a condition beeline carries its `true`/`false` outcome as the
- * edge `when`. A spread has no edges: its BeeId targets live in `config.targets`.
+ * normal edges; condition beelines carry `true`/`false` and counter beelines
+ * carry `continue`/`done` as the edge `when`. A spread has no edges: its BeeId
+ * targets live in `config.targets`.
  */
 export function toCompositionDefinition(live: LiveHive): CompositionDefinition {
   const parsed = parseLiveHive(live);
   const nodes: Record<string, Record<string, unknown>> = {};
+  const defaults = runtimeDefaults(parsed.runtime);
 
   for (const [beeId, bee] of Object.entries(parsed.bees)) {
     nodes[beeId] = nodeRecord(bee);
@@ -36,6 +50,7 @@ export function toCompositionDefinition(live: LiveHive): CompositionDefinition {
     id: parsed.liveId,
     nodes,
     edges: edgeRecords(parsed),
+    ...(defaults === undefined ? {} : { defaults }),
     triggers: (parsed.schedules ?? []).map((schedule) => ({
       id: schedule.scheduleId,
       target: schedule.targetBee,
@@ -46,11 +61,28 @@ export function toCompositionDefinition(live: LiveHive): CompositionDefinition {
   });
 }
 
+function runtimeDefaults(
+  runtime: LiveHive['runtime'],
+): Record<string, unknown> | undefined {
+  if (runtime === undefined) {
+    return undefined;
+  }
+  return {
+    ...(runtime.minIntervalMs === undefined
+      ? {}
+      : { minIntervalMs: runtime.minIntervalMs }),
+    ...(runtime.queueMax === undefined ? {} : { queueMax: runtime.queueMax }),
+  };
+}
+
 function nodeRecord(bee: Bee): Record<string, unknown> {
   const record: Record<string, unknown> = {
     kind: bee.kind,
     config: bee.config,
   };
+  if (bee.minIntervalMs !== undefined) {
+    record['minIntervalMs'] = bee.minIntervalMs;
+  }
   if (bee.reads !== undefined) {
     record['reads'] = bee.reads;
   }
@@ -83,16 +115,17 @@ function edgeRecords(live: LiveHive): Array<Record<string, unknown>> {
       from: line.fromBee,
       to: line.toBee,
     };
-    if (source.kind === 'condition') {
-      if (line.when !== 'true' && line.when !== 'false') {
+    if (source.kind === 'condition' || source.kind === 'counter') {
+      const labels = branchLabels(source.kind);
+      if (line.when !== labels[0] && line.when !== labels[1]) {
         throw new LiveHiveCodecError(
-          `condition beeline '${beelineId}' must have when 'true' or 'false'`,
+          `${source.kind} beeline '${beelineId}' must have when '${labels[0]}' or '${labels[1]}'`,
         );
       }
       edge['when'] = line.when;
     } else if (line.when !== undefined) {
       throw new LiveHiveCodecError(
-        `beeline '${beelineId}' carries a condition outcome from a non-condition bee`,
+        `beeline '${beelineId}' carries an outcome from a non-condition/counter bee`,
       );
     }
     edges.push(edge);
@@ -103,8 +136,8 @@ function edgeRecords(live: LiveHive): Array<Record<string, unknown>> {
 /**
  * Reverse importer for the composition shape. Node/edge ids are preserved and
  * an explicit session binding becomes `bindings`. Spread targets stay in the
- * spread config; no beeline is fabricated for them. A counter node has no B
- * kind and is rejected.
+ * spread config; no beeline is fabricated for them. A counter node imports as
+ * a `counter` bee with its `continue`/`done` beelines.
  */
 export function fromCompositionDefinition(
   definition: CompositionDefinition,
@@ -114,28 +147,21 @@ export function fromCompositionDefinition(
   const bees: Record<string, Bee> = {};
   const beelines: Record<string, Beeline> = {};
   const sessionBindings: Record<string, string> = {};
+  const targets: ImportTargets = { beelines, sessionBindings };
 
   for (const [nodeId, node] of definition.nodes) {
-    if (node.kind === 'counter') {
-      throw new LiveHiveCodecError(`counter node '${nodeId}' has no B bee kind`);
-    }
     assertNoSpreadEdges(nodeId, node, definition.edges);
-    bees[nodeId] = importNode(
-      nodeId,
-      node,
-      definition.edges,
-      bindings?.[nodeId],
-      beelines,
-      sessionBindings,
-    );
+    bees[nodeId] = importNode(nodeId, node, definition, bindings?.[nodeId], targets);
   }
 
+  const runtime = importRuntimeDefaults(definition.defaults);
   return parseLiveHive({
     schemaVersion: 1,
     liveId,
     bees,
     beelines,
     bindings: sessionBindings,
+    ...(runtime === undefined ? {} : { runtime }),
     ...(definition.triggers.length === 0
       ? {}
       : {
@@ -150,9 +176,27 @@ export function fromCompositionDefinition(
   });
 }
 
+interface ImportTargets {
+  readonly beelines: Record<string, Beeline>;
+  readonly sessionBindings: Record<string, string>;
+}
+
+function importRuntimeDefaults(
+  defaults: CompositionDefinition['defaults'],
+): LiveHive['runtime'] {
+  const runtime: { minIntervalMs?: number; queueMax?: number } = {};
+  if (defaults.minIntervalMs !== DEFAULT_MIN_INTERVAL_MS) {
+    runtime.minIntervalMs = defaults.minIntervalMs;
+  }
+  if (defaults.queueMax !== DEFAULT_QUEUE_MAX) {
+    runtime.queueMax = defaults.queueMax;
+  }
+  return Object.keys(runtime).length === 0 ? undefined : runtime;
+}
+
 function assertNoSpreadEdges(
   nodeId: string,
-  node: Exclude<NodeDefinition, { kind: 'counter' }>,
+  node: NodeDefinition,
   edges: readonly EdgeDefinition[],
 ): void {
   if (node.kind === 'spread' && edges.some((edge) => edge.from === nodeId)) {
@@ -162,21 +206,28 @@ function assertNoSpreadEdges(
 
 function importNode(
   nodeId: string,
-  node: Exclude<NodeDefinition, { kind: 'counter' }>,
-  edges: readonly EdgeDefinition[],
+  node: NodeDefinition,
+  definition: CompositionDefinition,
   binding: GraphBindings[string] | undefined,
-  beelines: Record<string, Beeline>,
-  sessionBindings: Record<string, string>,
+  targets: ImportTargets,
 ): Bee {
   const config = importConfig(node);
   const outgoing = node.kind === 'spread'
     ? []
-    : importEdges(nodeId, node.kind, edges, beelines);
-  const sessionMode = importBinding(nodeId, binding, config, sessionBindings);
+    : importEdges(nodeId, node.kind, definition.edges, targets.beelines);
+  const sessionMode = importBinding(
+    nodeId,
+    binding,
+    config,
+    targets.sessionBindings,
+  );
   return {
-    kind: node.kind as BeeKind,
+    kind: node.kind,
     config,
     outgoing,
+    ...(node.minIntervalMs === definition.defaults.minIntervalMs
+      ? {}
+      : { minIntervalMs: node.minIntervalMs }),
     ...(node.reads.length === 0 ? {} : { reads: node.reads }),
     ...(node.writes.length === 0 ? {} : { writes: node.writes }),
     ...(node.fallback === undefined ? {} : { fallback: node.fallback }),
@@ -186,7 +237,7 @@ function importNode(
 }
 
 function importConfig(
-  node: Exclude<NodeDefinition, { kind: 'counter' }>,
+  node: NodeDefinition,
 ): Record<string, unknown> {
   if (node.kind === 'spread') {
     return importSpreadConfig(node.config);
@@ -243,17 +294,22 @@ function importEdges(
     if (Object.hasOwn(beelines, edge.id)) {
       throw new LiveHiveCodecError(`duplicate beeline id '${edge.id}'`);
     }
-    if (kind === 'condition') {
-      if (edge.when !== 'true' && edge.when !== 'false') {
+    if (kind === 'condition' || kind === 'counter') {
+      const labels = branchLabels(kind);
+      if (edge.when !== labels[0] && edge.when !== labels[1]) {
         throw new LiveHiveCodecError(
-          `condition edge '${edge.id}' must have when 'true' or 'false'`,
+          `${kind} edge '${edge.id}' must have when '${labels[0]}' or '${labels[1]}'`,
         );
       }
-      beelines[edge.id] = { fromBee: nodeId, toBee: edge.to, when: edge.when };
+      beelines[edge.id] = {
+        fromBee: nodeId,
+        toBee: edge.to,
+        when: edge.when as BeelineWhen,
+      };
     } else {
       if (edge.when !== undefined) {
         throw new LiveHiveCodecError(
-          `edge '${edge.id}' carries an outcome from a non-condition bee`,
+          `edge '${edge.id}' carries an outcome from a non-condition/counter bee`,
         );
       }
       beelines[edge.id] = { fromBee: nodeId, toBee: edge.to };

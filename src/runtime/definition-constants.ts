@@ -6,7 +6,7 @@
  * retention is the temporary §4.13 bound on closed keyed groups.
  */
 
-export const DEFAULT_MIN_INTERVAL_MS = 1000;
+export const DEFAULT_MIN_INTERVAL_MS = 500;
 export const DEFAULT_QUEUE_MAX = 1024;
 export const DEFAULT_QUEUE_TTL_MS = 604_800_000;
 export const DEFAULT_TYPE_QUEUE_MAX = 256;

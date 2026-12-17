@@ -97,9 +97,6 @@ export class ControlServerLifecycle {
         ...(context.options.catalog === undefined ? {} : { catalog: context.options.catalog }),
         ...(context.options.now === undefined ? {} : { now: context.options.now }),
         honeyForGraph: context.honeyForGraph,
-        ...(context.options.bindingStore === undefined
-          ? {}
-          : { bindingStore: context.options.bindingStore }),
       });
 
       const liveHiveService = new LiveHiveService({

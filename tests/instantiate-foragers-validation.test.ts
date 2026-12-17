@@ -7,7 +7,6 @@ import test from 'node:test';
 import type { ConversationOptions } from '../src/adapters/harness.js';
 import type { HarnessCapabilities } from '../src/adapters/harness.js';
 import type { GraphBindings } from '../src/graph/binding.js';
-import { GraphBindingStore, type ResolvedGraphBinding } from '../src/graph/binding-store.js';
 import type { Project } from '../src/project/kernel.js';
 import {
   parseComposition,
@@ -36,8 +35,6 @@ import {
   FIXED_NOW,
   makeProject,
   makeStore,
-  makeBindingStore,
-  FailingSetBindingStore,
   foragerNode,
   makeDefinition,
   foragerOf,

@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import type { ConversationOptions } from '../../src/adapters/harness.js';
 import type { HarnessCapabilities } from '../../src/adapters/harness.js';
 import type { GraphBindings } from '../../src/graph/binding.js';
-import { GraphBindingStore, type ResolvedGraphBinding } from '../../src/graph/binding-store.js';
 import type { Project } from '../../src/project/kernel.js';
 import {
   parseComposition,
@@ -44,19 +43,6 @@ export function makeStore(): ConversationStore {
   return new ConversationStore(
     join(mkdtempSync(join(tmpdir(), 'wax-m4c2c1-instantiate-')), 'sessions.json'),
   );
-}
-
-export function makeBindingStore(now: () => string = () => FIXED_NOW): GraphBindingStore {
-  return new GraphBindingStore(
-    join(mkdtempSync(join(tmpdir(), 'wax-m5b-instantiate-bindings-')), 'graph-bindings.json'),
-    { now },
-  );
-}
-
-export class FailingSetBindingStore extends GraphBindingStore {
-  override set(_binding: ResolvedGraphBinding): void {
-    throw new Error('graph binding store write failed');
-  }
 }
 
 export function foragerNode(prompt = 'go'): Record<string, unknown> {

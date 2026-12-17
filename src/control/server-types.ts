@@ -1,4 +1,3 @@
-import type { GraphBindingStore } from '../graph/binding-store.js';
 import type { LiveHiveCatalog } from '../daemon/live-hive-catalog.js';
 import type { Project } from '../project/kernel.js';
 import type { SessionRegistry } from '../session/session-registry.js';
@@ -28,11 +27,6 @@ export interface ControlServerOptions {
    * daemon's state layout.
    */
   readonly honeyForGraph?: (graphId: string) => HoneyStore;
-  /**
-   * Durable `fresh_once` reuse mappings. Omitted means `fresh_once` loads are
-   * rejected; it never silently degrades to `fresh_always`.
-   */
-  readonly bindingStore?: GraphBindingStore;
   /**
    * Idle TTL for WAX sessions; default 0 (disabled). When positive, the server
    * periodically closes sessions that have not been used for this long and are

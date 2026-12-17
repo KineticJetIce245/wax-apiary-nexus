@@ -9,7 +9,6 @@ import { runLiveCli } from '../src/cli/live-cli.js';
 import { runTemplateCli } from '../src/cli/template-cli.js';
 import { runAnswerCli, runTriggerCli } from '../src/cli/trigger-cli.js';
 import type { LiveHive } from '../src/b/types.js';
-import { GraphBindingStore } from '../src/graph/binding-store.js';
 import { startServer, makeEnv } from './support/control-server-fixtures.js';
 import { simpleLiveHive, simpleTemplate } from './support/b-object-fixtures.js';
 
@@ -27,7 +26,6 @@ test('wax live/template/dispatch use one daemon endpoint', async (t) => {
   const env = makeEnv({ output: 'cli-output' });
   const running = await startServer(env, {
     liveProject: env.project,
-    bindingStore: new GraphBindingStore(join(env.daemonDir, 'graph-bindings.json')),
   });
   t.after(async () => {
     await running.server.stop();

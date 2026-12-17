@@ -246,17 +246,16 @@ async function loadGraphLocked(
       options.defaultHarness ?? (harnesses.length === 1 ? harnesses[0] : undefined);
     instantiated = await instantiateForagers({
       definition: options.definition,
-      graphId,
       bindings: options.bindings,
       registry: context.registry,
       ...(defaultHarness === undefined ? {} : { defaultHarness }),
       project: options.project,
-      ...(context.bindingStore === undefined ? {} : { bindingStore: context.bindingStore }),
+      ...(options.onFreshOncePromoted === undefined ? {} : { onFreshOncePromoted: options.onFreshOncePromoted }),
     });
     // A dispose may have started while instantiation was in flight. The
     // graph must not become reachable after the host was disposed.
     if (context.disposed) {
-      await releaseGraphResources(context, graphId, instantiated, options.bindings, 'rollback');
+      await releaseGraphResources(context, graphId, instantiated, 'rollback');
       instantiated = undefined;
       throw new LiveHiveHostDisposedError();
     }
@@ -337,7 +336,7 @@ async function loadGraphLocked(
     try {
       context.graphs.load(graphId, live, residency);
     } catch (error) {
-      await releaseGraphResources(context, graphId, instantiated, options.bindings, 'rollback');
+      await releaseGraphResources(context, graphId, instantiated, 'rollback');
       instantiated = undefined;
       if (error instanceof GraphAlreadyLoadedError) {
         throw new LiveHiveHostLoadError(graphId, `Graph is already loaded: ${graphId}`, {
@@ -361,7 +360,7 @@ async function loadGraphLocked(
       context.schedulers.stop(graphId);
     }
     if (instantiated !== undefined) {
-      await releaseGraphResources(context, graphId, instantiated, options.bindings, 'rollback');
+      await releaseGraphResources(context, graphId, instantiated, 'rollback');
       instantiated = undefined;
     }
     if (error instanceof GraphAlreadyLoadedError) {

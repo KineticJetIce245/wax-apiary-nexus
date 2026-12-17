@@ -62,6 +62,13 @@ export class ForagerExecutionError extends Error {
   }
 }
 
+/** The forager executor surface instantiation exposes for each node. */
+export interface ForagerExecutor extends NodeExecutor {
+  readonly lastOutput: Value | undefined;
+  hasPendingExecution(): boolean;
+  dispose(): void;
+}
+
 /**
  * Bridges one Workspace conversation into the pure runtime as a NodeExecutor.
  *
@@ -70,7 +77,7 @@ export class ForagerExecutionError extends Error {
  * maps `completed` to a text Value. Approval requests are delegated to the
  * caller; a request without a handler is rejected, never allowed.
  */
-export class WorkspaceForagerExecutor implements NodeExecutor {
+export class WorkspaceForagerExecutor implements ForagerExecutor {
   private readonly workspace: Workspace;
   private conversation: Conversation | undefined;
   private readonly freshConversation: (() => Promise<Conversation>) | undefined;

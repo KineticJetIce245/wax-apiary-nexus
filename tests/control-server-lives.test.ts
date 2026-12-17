@@ -3,7 +3,6 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { GraphBindingStore } from '../src/graph/binding-store.js';
 import type { LiveHive } from '../src/b/types.js';
 import { DEFAULT_QUEUE_MAX } from '../src/runtime/definition-constants.js';
 import { getJson, postJson, waitForRest } from './support/control-server-http.js';
@@ -408,7 +407,6 @@ test('templates compose/list and instantiate routes materialize a live', async (
   const env = makeEnv({ output: 'template-output' });
   const running = await startServer(env, {
     liveProject: env.project,
-    bindingStore: new GraphBindingStore(join(env.daemonDir, 'bindings.json')),
   });
   t.after(async () => {
     await running.server.stop();

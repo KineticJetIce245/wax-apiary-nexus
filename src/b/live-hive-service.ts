@@ -1,4 +1,4 @@
-import type { ForagerBinding, GraphBindings } from '../graph/binding.js';
+import type { ForagerBinding, FreshMode, GraphBindings } from '../graph/binding.js';
 import {
   LiveHiveHostLoadError,
   type LiveHiveHost,
@@ -10,6 +10,7 @@ import { assertValue } from '../runtime/index.js';
 import type { SessionRegistry } from '../session/session-registry.js';
 import type { HoneyStore } from '../storage/honey.js';
 import { DispatchService } from './dispatch-service.js';
+import { promoteFreshOnceBinding } from './fresh-once-binding.js';
 import type { Bee, HiveTemplate, LiveHive, SessionParams } from './types.js';
 import { LiveHiveReadService } from './live-hive-read.js';
 import { LiveHiveRepository } from './live-hive-repository.js';
@@ -194,12 +195,8 @@ export class LiveHiveService {
   /** Flush Honey/scheduler and write live.json without releasing the graph. */
   async save(liveId: string): Promise<LiveHiveStatus> {
     const id = this.repository.requireLiveId(liveId);
-    const live = this.repository.cacheGet(id) ?? this.repository.readLive(
-      this.repository.pathFor(id),
-      id,
-    );
     const status = await this.options.liveHiveHost.save(id);
-    syncBindings(this.options.liveHiveHost, this.repository, live);
+    syncBindings(this.repository, id);
     return status;
   }
 
@@ -207,13 +204,12 @@ export class LiveHiveService {
   async unload(liveId: string): Promise<boolean> {
     const id = this.repository.requireLiveId(liveId);
     const live = this.repository.cacheGet(id) ?? this.repository.tryReadLive(id);
-    const synced =
-      live === undefined
-        ? undefined
-        : syncBindings(this.options.liveHiveHost, this.repository, live);
+    if (live !== undefined) {
+      syncBindings(this.repository, id);
+    }
     const unloaded = await this.options.liveHiveHost.unload(id);
-    if (unloaded && synced !== undefined) {
-      this.repository.saveLive(synced);
+    if (unloaded && live !== undefined) {
+      syncBindings(this.repository, id);
     }
     return unloaded;
   }
@@ -282,10 +278,10 @@ export class LiveHiveService {
       project: resolvedProject,
       ...(this.defaultHarness === undefined ? {} : { defaultHarness: this.defaultHarness }),
       ...(restoreHoney === undefined ? {} : { restoreHoney }),
+      onFreshOncePromoted: (nodeId, sessionId) =>
+        promoteFreshOnceBinding(this.repository, live.liveId, nodeId, sessionId),
     });
-    // live.json is the binding truth: persist the sessions LiveHiveHost actually
-    // created/attached for this topology.
-    syncBindings(this.options.liveHiveHost, this.repository, live);
+    syncBindings(this.repository, live.liveId);
     return status;
   }
 
@@ -331,23 +327,22 @@ async function ensureLoaded(
   }
 }
 
-function syncBindings(
-  host: LiveHiveHost,
-  repository: LiveHiveRepository,
-  live: LiveHive,
-): LiveHive {
-  const loaded = host.bindingsOf(live.liveId);
+/**
+ * Keep explicit/promoted bindings in live.json and drop entries for removed
+ * foragers. Fresh sessions created at load or lazily are never inferred here:
+ * only the explicit binding (or first-success promotion) writes live.json.
+ */
+function syncBindings(repository: LiveHiveRepository, liveId: string): void {
+  const live = repository.cacheGet(liveId) ?? repository.tryReadLive(liveId);
+  if (live === undefined) {
+    return;
+  }
   const bindings: Record<string, string> = {};
   for (const [beeId, bee] of Object.entries(live.bees)) {
-    if (bee.kind !== 'forager') {
+    if (bee.kind !== 'forager' || bee.sessionMode === 'always_fresh') {
       continue;
     }
-    // An explicit always_fresh mode owns the session choice: no stable binding.
-    // An absent sessionMode keeps the historical explicit-binding behavior.
-    if (bee.sessionMode === 'always_fresh') {
-      continue;
-    }
-    const sessionId = loaded.get(beeId) ?? live.bindings[beeId];
+    const sessionId = live.bindings[beeId];
     if (sessionId !== undefined) {
       bindings[beeId] = sessionId;
     }
@@ -355,7 +350,6 @@ function syncBindings(
   const next = repository.parseLive({ ...live, bindings });
   repository.saveLive(next);
   repository.cacheSet(next);
-  return next;
 }
 
 function bindingsFor(live: LiveHive, defaults?: LiveHiveOverrides): GraphBindings {
@@ -378,11 +372,11 @@ function bindingsFor(live: LiveHive, defaults?: LiveHiveOverrides): GraphBinding
     if (explicitMode === 'reuse') {
       throw new LiveHiveServiceError('conflict', `forager '${beeId}' has no session binding`);
     }
-    bindings[beeId] = freshBinding(
-      bee,
-      params,
-      explicitMode === 'fresh_once' ? 'once' : 'always',
-    );
+    if (explicitMode === 'fresh_once') {
+      bindings[beeId] = freshBinding(bee, params, 'lazy_once');
+      continue;
+    }
+    bindings[beeId] = freshBinding(bee, params, 'always');
   }
   return bindings;
 }
@@ -390,7 +384,7 @@ function bindingsFor(live: LiveHive, defaults?: LiveHiveOverrides): GraphBinding
 function freshBinding(
   bee: Bee,
   params: SessionParams,
-  mode: 'once' | 'always' | 'activation',
+  mode: FreshMode,
 ): ForagerBinding {
   const connection = bee.config['connection'];
   const inferred =

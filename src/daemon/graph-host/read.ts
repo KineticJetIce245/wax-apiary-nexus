@@ -52,7 +52,7 @@ export class LiveHiveHostRead {
    * This is a read-only snapshot for the explicit session API: a session in
    * this set is still routed to by a loaded graph and must not be closed. It
    * never attaches or mutates a session, and an unloaded graph contributes
-   * nothing even though its sessions (and `fresh_once` mappings) survive.
+   * nothing even though its sessions survive.
    */
   loadedSessionIds(): ReadonlySet<string> {
     const ids = new Set<string>();

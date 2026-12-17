@@ -1,18 +1,19 @@
 import type { CompositionDefinition } from '../runtime/types.js';
 import { sameProjectPath } from '../storage/conversation-store.js';
 
-const FRESH_MODES: ReadonlySet<unknown> = new Set(['once', 'always', 'activation']);
+const FRESH_MODES: ReadonlySet<unknown> = new Set(['lazy_once', 'always', 'activation']);
 
 /**
  * How a `fresh` binding treats its session.
  *
  * `always` is the original behavior: every load creates a new session and
- * nothing is retained. `once` creates the first session, records it in the
- * resolved bindings store, and reuses it until that store is removed.
+ * nothing is retained. `lazy_once` creates its session on the first activation
+ * and retains it while the graph stays loaded; the host is told when that first
+ * activation succeeds so it can promote the forager to an explicit binding.
  * `activation` creates a new session for every Bee activation; reload keeps
  * the session bound to the activation that is still running.
  */
-export type FreshMode = 'once' | 'always' | 'activation';
+export type FreshMode = 'lazy_once' | 'always' | 'activation';
 
 /**
  * How one forager node obtains its native conversation. `session` reuses an
@@ -295,7 +296,7 @@ function validateFreshMetadata(
   if (mode !== undefined && !FRESH_MODES.has(mode)) {
     issues.push({
       code: 'invalid-fresh',
-      message: `forager '${nodeId}' fresh binding mode must be 'once', 'always' or 'activation'`,
+      message: `forager '${nodeId}' fresh binding mode must be 'lazy_once', 'always' or 'activation'`,
       nodeId,
     });
   }

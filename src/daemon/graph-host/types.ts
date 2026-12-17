@@ -1,5 +1,4 @@
 import type { GraphBindings } from '../../graph/binding.js';
-import type { GraphBindingStore } from '../../graph/binding-store.js';
 import type { LiveHiveId } from '../../graph/registry.js';
 import type { Project } from '../../project/kernel.js';
 import type {
@@ -51,11 +50,6 @@ export interface LiveHiveHostOptions {
    * still used for trigger/unload flushes (the ephemeral b-core run).
    */
   readonly restoreHoney?: boolean;
-  /**
-   * Durable `fresh_once` reuse mappings. Required whenever a loaded graph uses
-   * `fresh_once`; the instantiation layer rejects that mode without a store.
-   */
-  readonly bindingStore?: GraphBindingStore;
   /**
    * Sleep seam for per-Bee pacing timers (`node.minIntervalMs`).
    * Default setTimeout. A trigger never hot-spins while work is rate-limited.
@@ -109,6 +103,17 @@ export interface LoadGraphOptions {
    * empty field when the composition revision changed.
    */
   readonly restoreHoney?: boolean;
+  /**
+   * Persist a `fresh_once` forager's first successful session as an ordinary
+   * explicit binding. The caller owns durable storage; the host invokes this
+   * after the first successful activation of a `lazy_once` binding. A rejection
+   * fails that activation and leaves the lazily created session attached for a
+   * retry on the next successful activation.
+   */
+  readonly onFreshOncePromoted?: (
+    nodeId: NodeId,
+    sessionId: string,
+  ) => void | Promise<void>;
   /**
    * A dispatch graph: one request creates it, runs it and unloads it. It is a
    * normal loaded graph for trigger/output/unload, but the host never creates

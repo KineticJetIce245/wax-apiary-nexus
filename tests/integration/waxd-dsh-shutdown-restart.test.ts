@@ -126,7 +126,7 @@ test(
       assert.equal(saved.status, 200);
       const persistedBeforeStop = readJson(livePath);
       assert.equal(persistedBeforeStop['liveId'], liveId);
-      assert.equal(typeof persistedBeforeStop['bindings']?.['only'], 'string');
+      assert.deepEqual(persistedBeforeStop['bindings'], {});
       const honeyBeforeStop = fieldSnapshot(stateRoot, liveId);
       assert.equal(honeyBeforeStop['rest'], true);
       assert.equal(JSON.stringify(honeyBeforeStop).includes('runId'), false);

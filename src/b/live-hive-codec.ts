@@ -353,7 +353,7 @@ function importBinding(
   if (binding.harness !== undefined) {
     config['connection'] = binding.harness;
   }
-  if (binding.mode === 'once') {
+  if (binding.mode === 'lazy_once') {
     return 'fresh_once';
   }
   if (binding.mode === 'activation') {

@@ -7,7 +7,6 @@ import test, { type TestContext } from 'node:test';
 import {
   LiveHiveHost,
 } from '../src/daemon/graph-host.js';
-import { GraphBindingStore } from '../src/graph/binding-store.js';
 import { HiveTemplateStore } from '../src/b/hive-template.js';
 import { LiveHiveStore } from '../src/b/live-hive.js';
 import { LiveHiveService, LiveHiveServiceError } from '../src/b/live-hive-service.js';
@@ -63,7 +62,6 @@ function setup(t: TestContext): Harness {
   const host = new LiveHiveHost({
     registry,
     honeyForGraph: (graphId) => HoneyStore.forComposition(root, 'apiary', graphId),
-    bindingStore: new GraphBindingStore(join(root, 'bindings.json')),
   });
   const templates = new HiveTemplateStore(join(root, 'templates'));
   const service = new LiveHiveService({
@@ -158,7 +156,7 @@ test('LiveHiveService new/trigger/save/unload/load round-trips one live', async 
   assert.deepEqual(harness.service.read.output('demo').outputs, []);
 });
 
-test('LiveHiveService compose/instantiate uses template defaults and creates sessions', async (t) => {
+test('LiveHiveService compose/instantiate uses template defaults and creates fresh_once lazily', async (t) => {
   const harness = setup(t);
   const template = {
     ...simpleTemplate(),
@@ -184,12 +182,22 @@ test('LiveHiveService compose/instantiate uses template defaults and creates ses
     )['schedules'],
     template.schedules,
   );
-  assert.equal(harness.registry.list().length, 3);
-  const draft = harness.registry.list().find((record) => record.model === 'override-model');
-  assert.ok(draft !== undefined);
+  // Only the two ordinary fresh bees create a session at load; fresh_once is lazy.
+  assert.equal(harness.registry.list().length, 2);
+  assert.equal(
+    harness.registry.list().some((record) => record.model === 'override-model'),
+    false,
+  );
   assert.equal(harness.host.statusOf('instantiated')?.rest, true);
   await triggerNow(harness.host, harness.service, 'instantiated', 'draft', 'x');
   assert.equal(harness.host.statusOf('instantiated')?.rest, true);
+  assert.equal(harness.registry.list().length, 3);
+  const draft = harness.registry.list().find((record) => record.model === 'override-model');
+  assert.ok(draft !== undefined);
+  const persisted = JSON.parse(
+    readFileSync(join(harness.root, 'lives', 'instantiated', 'live.json'), 'utf8'),
+  ) as LiveHive;
+  assert.deepEqual(persisted.bindings, { draft: draft.sessionId });
 });
 
 test('LiveHiveService migrate replaces structure explicitly without LiveHive-copy semantics', async (t) => {

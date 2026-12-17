@@ -4,18 +4,14 @@ import {
   type ForagerBinding,
   type GraphBindings,
 } from '../graph/binding.js';
-import type { GraphBindingStore } from '../graph/binding-store.js';
 import type { Project } from '../project/kernel.js';
 import type { CompositionDefinition, NodeId } from '../runtime/index.js';
 import { RoutingForagerExecutor } from './routing-executor.js';
-import {
-  SessionNotFoundError,
-  SessionRegistry,
-  type SessionRecord,
-} from './session-registry.js';
+import { SessionRegistry, type SessionRecord } from './session-registry.js';
 import { SessionBindingUnavailableError } from './session-errors.js';
 import type { Conversation, Workspace } from './workspace.js';
-import { WorkspaceForagerExecutor } from './forager.js';
+import { WorkspaceForagerExecutor, type ForagerExecutor } from './forager.js';
+import { LazyForagerExecutor, type LazyForagerExecutorOptions } from './lazy-forager.js';
 import { sessionTarget } from './session-target.js';
 
 export { SessionBindingUnavailableError } from './session-errors.js';
@@ -24,15 +20,11 @@ interface InstantiationTarget {
   readonly workspace: Workspace;
   readonly conversation?: Conversation;
   readonly freshConversation?: () => Promise<Conversation>;
+  readonly lazy?: Omit<LazyForagerExecutorOptions, 'workspace'>;
 }
 
 export interface InstantiateForagersOptions {
   readonly definition: CompositionDefinition;
-  /**
-   * Graph id used as the resolved-binding key. Defaults to
-   * `definition.id`; LiveHiveHost passes it explicitly.
-   */
-  readonly graphId?: string;
   readonly bindings: GraphBindings;
   readonly registry: SessionRegistry;
   /**
@@ -43,20 +35,24 @@ export interface InstantiateForagersOptions {
   readonly defaultHarness?: string;
   readonly project: Project;
   /**
-   * Required when any `fresh_once` binding is present. Its absence is rejected
-   * before a session is created instead of silently degrading to `always`.
+   * Called after the first successful activation of a `lazy_once` forager with
+   * the session id lazily created for it. The host uses this to promote the
+   * forager to an ordinary explicit binding; a rejection fails that activation
+   * and is retried on the next successful activation.
    */
-  readonly bindingStore?: GraphBindingStore;
+  readonly onFreshOncePromoted?: (
+    nodeId: NodeId,
+    sessionId: string,
+  ) => void | Promise<void>;
 }
 
 export interface InstantiatedForagers {
-  readonly executors: ReadonlyMap<NodeId, WorkspaceForagerExecutor>;
+  readonly executors: ReadonlyMap<NodeId, ForagerExecutor>;
   readonly sessions: ReadonlyMap<NodeId, SessionRecord>;
   readonly routing: RoutingForagerExecutor;
   /**
-   * Sessions created by this call, in creation order. A reused `fresh_once`
-   * session is not included, so a caller can distinguish "created" from
-   * "attached" without guessing from bindings.
+   * Sessions created by this call (including lazy/activation sessions created
+   * later), in creation order. Reused sessions are not included.
    */
   readonly createdSessionIds: readonly string[];
   /** True while any child executor still awaits a native terminal event. */
@@ -83,19 +79,19 @@ export class BindingValidationError extends Error {
  * (`ensureAttached`) before it is used, which is how a hydrated session from a
  * previous daemon process is resumed.
  *
- * A `fresh_once` binding reuses the `(graphId, nodeId) -> sessionId` mapping in
- * the binding store; without a store it fails before creating anything. A
- * `fresh_always` binding (and an absent mode) always creates a new session and
- * never writes the store. If anything fails after creation starts, only
- * sessions this call created are closed and only mappings this call created
- * are removed (best effort, in reverse order); a reused session is never
- * closed and its mapping is never deleted here.
+ * A `lazy_once` binding creates no session at load. Its first activation
+ * creates one session with the fresh metadata and retains it while the graph
+ * stays loaded; after the first successful completion the host's promotion
+ * callback is awaited. A `fresh_always` binding (and an absent mode) creates a
+ * new session on every load; `activation` creates one per activation. If
+ * anything fails after load-time creation starts, only sessions this call
+ * created are closed (best effort, in reverse order); a reused session is
+ * never closed here.
  */
 export async function instantiateForagers(
   options: InstantiateForagersOptions,
 ): Promise<InstantiatedForagers> {
-  const { definition, bindings, registry, project, bindingStore } = options;
-  const graphId = options.graphId ?? definition.id;
+  const { definition, bindings, registry, project, onFreshOncePromoted } = options;
 
   // A session record's harness is authoritative, so there is no whole-graph
   // harness context. Fresh bindings may name a harness; it must be routable.
@@ -107,16 +103,10 @@ export async function instantiateForagers(
     throw new BindingValidationError(validation.issues);
   }
 
-  // A `fresh_once` binding cannot be resolved without a store. Reject it here,
-  // before the creation loop, instead of falling back to `fresh_always`.
-  assertOnceBindingsSupported(definition, bindings, bindingStore);
-
   const createdSessionIds: string[] = [];
-  /** Node ids whose `fresh_once` mapping this call created. */
-  const createdOnceNodes: NodeId[] = [];
   const targets = new Map<NodeId, InstantiationTarget>();
   const sessions = new Map<NodeId, SessionRecord>();
-  const executors = new Map<NodeId, WorkspaceForagerExecutor>();
+  const executors = new Map<NodeId, ForagerExecutor>();
 
   try {
     for (const node of definition.nodes.values()) {
@@ -164,99 +154,23 @@ export async function instantiateForagers(
         );
         continue;
       }
-      if (mode === 'once') {
-        // The precheck above guarantees a store for every fresh_once binding.
-        if (bindingStore === undefined) {
-          throw new Error(`Forager '${node.id}' fresh_once binding lost its store`);
-        }
-
-        let resolved = bindingStore.get(graphId, node.id);
-        if (
-          resolved !== undefined &&
-          (resolved.harness !== harness ||
-            resolved.projectDirectory !== project.directory)
-        ) {
-          // The mapping names a session from another harness/project directory.
-          // It is not usable here, so replace it rather than attaching a session
-          // that belongs to a different directory with the same basename.
-          bindingStore.remove(graphId, node.id);
-          resolved = undefined;
-        }
-
-        let reused:
-          | { record: SessionRecord; workspace: Workspace; conversation: Conversation }
-          | undefined;
-        if (resolved !== undefined) {
-          const resolvedSessionId = resolved.sessionId;
-          try {
-            const record = await registry.ensureAttached(resolvedSessionId);
-            const recordWorkspace = requireBindingWorkspace(registry, node.id, record.harness);
-            const conversation = recordWorkspace.getConversation(record.sessionId);
-            if (conversation === undefined) {
-              throw new SessionBindingUnavailableError(
-                node.id,
-                record.sessionId,
-                'missing-conversation',
-              );
-            }
-            reused = { record, workspace: recordWorkspace, conversation };
-          } catch (error) {
-            if (error instanceof SessionNotFoundError) {
-              // The session vanished since the mapping was written. Delete the
-              // stale mapping and create a new session below.
-              bindingStore.remove(graphId, node.id);
-            } else if (error instanceof SessionBindingUnavailableError) {
-              // Attach succeeded but the workspace conversation is missing;
-              // keep the mapping retryable.
-              throw error;
-            } else {
-              // A failed attach must not auto-retry or auto-replace: keep the
-              // mapping so the caller can retry the same session.
-              throw new SessionBindingUnavailableError(
-                node.id,
-                resolvedSessionId,
-                'attach-failed',
-              );
-            }
-          }
-        }
-
-        if (reused !== undefined) {
-          targets.set(node.id, {
-            workspace: reused.workspace,
-            conversation: reused.conversation,
-          });
-          sessions.set(node.id, reused.record);
-          continue;
-        }
-
-        const created = await registry.create(project, {
-          ...freshMetadata(binding),
-          harness,
-        });
-        createdSessionIds.push(created.sessionId);
-        createdOnceNodes.push(node.id);
-        const conversation = workspace.getConversation(created.sessionId);
-        if (conversation === undefined) {
-          throw new SessionBindingUnavailableError(
-            node.id,
-            created.sessionId,
-            'missing-conversation',
-          );
-        }
-        // Persist only after the conversation exists. If this throws, the catch
-        // block closes the created session and no record survives.
-        bindingStore.set({
-          graphId,
-          nodeId: node.id,
-          sessionId: created.sessionId,
-          harness,
-          projectId: project.id,
-          projectDirectory: project.directory,
-          updatedAt: new Date().toISOString(),
-        });
-        targets.set(node.id, { workspace, conversation });
-        sessions.set(node.id, created);
+      if (mode === 'lazy_once') {
+        targets.set(
+          node.id,
+          lazyOnceTarget({
+            nodeId: node.id,
+            binding,
+            harness,
+            workspace,
+            registry,
+            project,
+            sessions,
+            createdSessionIds,
+            ...(onFreshOncePromoted === undefined
+              ? {}
+              : { onPromoted: onFreshOncePromoted }),
+          }),
+        );
         continue;
       }
 
@@ -305,22 +219,6 @@ export async function instantiateForagers(
       executor.dispose();
     }
 
-    // Remove only mappings created by this call. A reused once mapping must be
-    // left untouched so a later retry can still attach the existing session.
-    if (bindingStore !== undefined) {
-      for (let index = createdOnceNodes.length - 1; index >= 0; index -= 1) {
-        const nodeId = createdOnceNodes[index];
-        if (nodeId === undefined) {
-          continue;
-        }
-        try {
-          bindingStore.remove(graphId, nodeId);
-        } catch {
-          // The original failure is the one callers can act on.
-        }
-      }
-    }
-
     // Best effort, in reverse creation order: one failed close must not hide
     // the original failure or prevent the remaining cleanups.
     for (let index = createdSessionIds.length - 1; index >= 0; index -= 1) {
@@ -338,37 +236,9 @@ export async function instantiateForagers(
   }
 }
 
-/** Rejecting a `fresh_once` binding without a store happens before creation. */
-function assertOnceBindingsSupported(
-  definition: CompositionDefinition,
-  bindings: GraphBindings,
-  bindingStore: GraphBindingStore | undefined,
-): void {
-  if (bindingStore !== undefined) {
-    return;
-  }
-  const issues: BindingIssue[] = [];
-  for (const node of definition.nodes.values()) {
-    if (node.kind !== 'forager') {
-      continue;
-    }
-    const binding = bindings[node.id];
-    if (binding?.kind === 'fresh' && (binding.mode ?? 'always') === 'once') {
-      issues.push({
-        code: 'invalid-binding',
-        message: `forager '${node.id}' fresh_once binding requires a graph binding store`,
-        nodeId: node.id,
-      });
-    }
-  }
-  if (issues.length > 0) {
-    throw new BindingValidationError(issues);
-  }
-}
-
 /** True when any child executor still awaits a native terminal event. */
 function hasPendingExecutions(
-  executors: ReadonlyMap<NodeId, WorkspaceForagerExecutor>,
+  executors: ReadonlyMap<NodeId, ForagerExecutor>,
 ): boolean {
   for (const executor of executors.values()) {
     if (executor.hasPendingExecution()) {
@@ -387,6 +257,52 @@ interface ActivationTargetOptions {
   readonly project: Project;
   readonly sessions: Map<NodeId, SessionRecord>;
   readonly createdSessionIds: string[];
+}
+
+interface LazyOnceTargetOptions extends ActivationTargetOptions {
+  readonly onPromoted?: (nodeId: NodeId, sessionId: string) => void | Promise<void>;
+}
+
+/**
+ * Lazy `fresh_once` target: no session exists at load. The first activation
+ * creates one and the target retains it for later activations while loaded.
+ */
+function lazyOnceTarget(options: LazyOnceTargetOptions): InstantiationTarget {
+  let conversation: Conversation | undefined;
+  const onPromoted = options.onPromoted;
+  return {
+    workspace: options.workspace,
+    lazy: {
+      createConversation: async () => {
+        if (conversation !== undefined) {
+          return conversation;
+        }
+        const created = await options.registry.create(options.project, {
+          ...freshMetadata(options.binding),
+          harness: options.harness,
+        });
+        options.createdSessionIds.push(created.sessionId);
+        const next = options.workspace.getConversation(created.sessionId);
+        if (next === undefined) {
+          throw new SessionBindingUnavailableError(
+            options.nodeId,
+            created.sessionId,
+            'missing-conversation',
+          );
+        }
+        conversation = next;
+        options.sessions.set(options.nodeId, created);
+        return next;
+      },
+      ...(onPromoted === undefined
+        ? {}
+        : {
+            onFirstCompleted: async (active: Conversation) => {
+              await onPromoted(options.nodeId, active.id);
+            },
+          }),
+    },
+  };
 }
 
 function activationTarget(options: ActivationTargetOptions): InstantiationTarget {
@@ -412,7 +328,10 @@ function activationTarget(options: ActivationTargetOptions): InstantiationTarget
   };
 }
 
-function executorFor(target: InstantiationTarget): WorkspaceForagerExecutor {
+function executorFor(target: InstantiationTarget): ForagerExecutor {
+  if (target.lazy !== undefined) {
+    return new LazyForagerExecutor({ workspace: target.workspace, ...target.lazy });
+  }
   return new WorkspaceForagerExecutor({
     workspace: target.workspace,
     ...(target.conversation === undefined ? {} : { conversation: target.conversation }),

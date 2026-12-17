@@ -75,7 +75,7 @@ function composition(withCounter = false): ReturnType<typeof parseComposition> {
 test('fromCompositionDefinition preserves node/edge ids and session bindings', () => {
   const bindings: GraphBindings = {
     start: { kind: 'session', sessionId: 'session-one' },
-    left: { kind: 'fresh', mode: 'once', harness: 'codex', model: 'm' },
+    left: { kind: 'fresh', mode: 'lazy_once', harness: 'codex', model: 'm' },
     right: { kind: 'fresh', harness: 'dsh' },
   };
   const live = fromCompositionDefinition(composition(), bindings, 'imported');

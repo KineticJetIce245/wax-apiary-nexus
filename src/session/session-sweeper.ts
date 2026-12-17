@@ -20,8 +20,9 @@ export interface SessionSweepAccess {
  * unparsable timestamp is skipped rather than treated as expired.
  *
  * Bound sessions are not known here: the caller passes them in `exclude`.
- * `fresh_once` mappings are untouched; a stale mapping self-heals on the next
- * load (existing behavior).
+ * Promoted `fresh_once` bindings live in `live.json` like any explicit
+ * binding; a lazily created session whose first activation failed stays
+ * excluded while its graph is loaded and is sweepable after a reload.
  */
 export async function sweepIdleSessions(
   access: SessionSweepAccess,

@@ -54,6 +54,7 @@ export function lateResultHook(
     project: options.project,
     ...(options.idleTtlMs === undefined ? {} : { idleTtlMs: options.idleTtlMs }),
     restoreHoney: true,
+    ...(options.onFreshOncePromoted === undefined ? {} : { onFreshOncePromoted: options.onFreshOncePromoted }),
   };
   let queue: LateResultQueue | undefined;
   queue = new LateResultQueue({
@@ -112,7 +113,7 @@ export async function flushAndRelease(
   context.schedulers.stop(graphId);
   ownership.release(graphId);
   if (!keepRouting) {
-    await releaseGraphResources(context, graphId, live.instantiated, live.bindings, 'retain');
+    await releaseGraphResources(context, graphId, live.instantiated, 'retain');
   }
 }
 
@@ -122,23 +123,18 @@ export async function flushAndRelease(
  * close fails.
  *
  * `retain`: a normal unload/sweep/dispose. Only routing is disposed. No session
- * is closed and no `fresh_once` mapping is removed.
+ * is closed; explicit bindings live in `live.json`, not in the host.
  * `rollback`: a load that never became visible. Every session this load created
- * is closed and the `fresh_once` mappings it created are removed. A reused
- * session is never closed or removed here.
+ * is closed. A reused session is never closed here.
  */
 export async function releaseGraphResources(
   context: LiveHiveHostContext,
   graphId: LiveHiveId,
   instantiated: InstantiatedForagers,
-  bindings: GraphBindings,
   mode: 'retain' | 'rollback',
 ): Promise<void> {
   const sessionIds = mode === 'rollback' ? [...instantiated.createdSessionIds] : [];
   disposeRouting(context, graphId, instantiated);
-  if (mode === 'rollback' && context.bindingStore !== undefined) {
-    removeOnceMappings(context, graphId, instantiated, bindings);
-  }
   await closeSessions(context, graphId, sessionIds);
 }
 
@@ -156,43 +152,6 @@ function disposeRouting(
       phase: 'routing',
       error: messageOf(error),
     });
-  }
-}
-
-function removeOnceMappings(
-  context: LiveHiveHostContext,
-  graphId: LiveHiveId,
-  instantiated: InstantiatedForagers,
-  bindings: GraphBindings,
-): void {
-  const store = context.bindingStore;
-  if (store === undefined) {
-    return;
-  }
-  const created = new Set(instantiated.createdSessionIds);
-  for (const [nodeId, record] of instantiated.sessions) {
-    if (!created.has(record.sessionId)) {
-      continue;
-    }
-    const binding = bindings[nodeId];
-    if (
-      binding === undefined ||
-      binding.kind !== 'fresh' ||
-      (binding.mode ?? 'always') !== 'once'
-    ) {
-      continue;
-    }
-    try {
-      store.remove(graphId, nodeId);
-    } catch (error) {
-      context.reportCleanupFailure({
-        type: 'graph.cleanup-failed',
-        graphId,
-        phase: 'session',
-        sessionId: record.sessionId,
-        error: messageOf(error),
-      });
-    }
   }
 }
 

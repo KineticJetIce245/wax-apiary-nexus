@@ -740,29 +740,40 @@ matches §6.1:
 | explicit binding / `reuse` | Uses the named session; missing or mismatched binding is an ordinary binding error. | Approved / implemented |
 | `always_fresh` | Creates a new session for every Bee activation and stores no stable binding. | Approved / implemented (C4) |
 | ordinary fresh (no explicit binding, imported `always` or omitted mode) | Creates a new session per load; no mapping retained. | Approved / implemented (C4) |
-| `fresh_once` | Lazy creation on first activation/trigger; after first success becomes an ordinary explicitly bound forager. | **Planned (M20 C2), H1** |
+| `fresh_once` | Lazy creation on first activation/trigger; after first success becomes an ordinary explicitly bound forager. | Approved / implemented (M20c2, H1/D20) |
 
-`fresh_once` final rules (H1/D20, Planned M20 C2):
+`fresh_once` final rules (H1/D20, implemented M20c2):
 
-- Load does not create a session and does not write a mapping.
-- On the first activation/trigger, the host/repository lazily creates the
-  session. After the first successful trigger completion, it promotes the Bee
-  to an ordinary explicit binding by writing `bindings[nodeId] = sessionId`
-  into `live.json`. Once bound, `sessionMode` is no longer treated as special;
-  existing explicit-binding precedence rules apply. Subsequent reuse/mismatch
-  checks are the same as ordinary bindings (project/harness mismatch yields
-  ordinary binding errors such as wrong-project/wrong-harness, never silent
-  replacement).
-- The new flow no longer reads or writes `<daemonDir>/graph-bindings.json`.
-  The old file is left untouched on disk for a later owner decision.
-
-Current implementation (not final): `fresh_once` creates a session during load
-and records schema v2 `graph-bindings.json` (`{ schemaVersion: 2, bindings:
-{graphId: {nodeId: {sessionId, harness, projectId, projectDirectory,
-updatedAt}}}}`); v1 files are rejected not migrated; mismatching harness or
-project directory deletes/replaces the mapping and creates a new session;
-missing session also removes the mapping. Without a binding store the load is
-rejected rather than degrading.
+- Load does not create a session and does not write any mapping or binding.
+- On the first activation/trigger, the session layer lazily creates the native
+  session with the same harness/defaults/project metadata rules as ordinary
+  fresh creation. An empty rendered prompt still fails before conversation
+  creation (M20b3). While the graph stays loaded, the node retains that
+  conversation for later activations.
+- After the first successful activation completion, the host invokes the
+  LiveHiveService promotion callback, which writes
+  `bindings[nodeId] = sessionId` into `live.json` (repository save plus cache
+  update). Once bound, `sessionMode` is no longer treated as special; explicit
+  binding precedence applies. Subsequent activations, loads and unloads reuse
+  that session like any explicitly bound forager; project/harness mismatch
+  yields ordinary binding errors such as wrong-project/wrong-harness, never
+  silent replacement.
+- If the first activation fails before success (empty prompt, native
+  failure/cancel/unknown), promotion does not happen. The loaded node may
+  retain its lazily created session for retry; a reload before success creates
+  a fresh session, leaving the old one unbound/unreferenced until session
+  sweep. If promotion persistence itself fails, that activation fails (its
+  output is not committed), the lazily created session stays attached for
+  retry, and the next successful activation retries promotion.
+- `GraphBindingStore` and its waxd/ControlServer/GraphHost/instantiateForagers
+  wiring are removed. No current flow reads or writes
+  `<daemonDir>/graph-bindings.json`; the old file is left untouched on disk
+  for a later owner decision.
+- Concept budget: `lazy_once` extends the existing fresh binding mode/target;
+  it adds no registry, tracker or durable state. Pending promotion is owned by
+  the per-load lazy executor target and its host callback and is released with
+  the load; binding truth remains exclusively `live.json` (with the service's
+  in-memory cache mirror), and sessions remain owned by the global registry.
 
 ### 9.3 Busy checks, graph unload and late results
 
@@ -1020,7 +1031,7 @@ legacy Honey error is returned without path. Forager failed/unknown -> 500
 <daemonDir>/                                  default ~/.wax/waxd
   sessions.json                               ConversationStore records
   live-catalog.json
-  graph-bindings.json                         legacy fresh_once schema v2 (untouched by planned flow)
+  graph-bindings.json                         legacy file (left untouched; never read or written)
   token                                       secret bearer token file
   server.json                                 discovery metadata
   daemon.lock
@@ -1032,9 +1043,9 @@ legacy Honey error is returned without path. Forager failed/unknown -> 500
 - `live.json` is the source of topology/explicit binding; `templates/` holds
   saved templates. `live-catalog.json` is a durable identity/load-state index;
   on daemon start phantom `loaded` entries from a previous process are cleared.
-- Current code reads/writes `graph-bindings.json` for `fresh_once`. Under the
-  planned M20 C2 flow it is no longer read or written and is left untouched on
-  disk for a later owner decision.
+- Legacy `graph-bindings.json` is not read or written by any current flow and
+  is left untouched on disk for a later owner decision. Promoted `fresh_once`
+  sessions are ordinary `live.json` `bindings` entries.
 - No `runs/` directory or run-record file exists. No log directory exists in
   Honey. Last outputs are not persisted.
 
@@ -1312,10 +1323,12 @@ not an optional cleanup:
 - [x] Remove busy-session checks from binding validation and graph
   load/instantiate/restore, and delete `allowBusySessions`; busy is handled
   only at prompt-submission admission (M20c1, H2 busy part).
-- [ ] `fresh_once` lazy creation -> write `bindings[nodeId] = sessionId` into
-  `live.json` after first successful trigger, stop reading/writing
-  `graph-bindings.json` and leave the old file untouched; decouple unload from
-  waiter; late-result/unload redesign remains **TBD** (H2b/H3/H4).
+- [x] `fresh_once` lazy creation, first-success promotion writing
+  `bindings[nodeId] = sessionId` into `live.json`, removal of legacy
+  `graph-bindings.json` read/write wiring and leaving the old file untouched
+  (M20c2, H1/D20).
+- [ ] Decouple unload from waiter; late-result/unload redesign remains **TBD**
+  (H2b/H3/H4).
 - [x] Lazy load when only `live.json` exists (Honey optional) (M20a3 H10).
 - [ ] H11 in-place topology editing design; retire or redefine current migrate.
 - [ ] H10/H12/H13 consistency and Honey layout migration to

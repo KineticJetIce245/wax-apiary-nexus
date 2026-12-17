@@ -270,11 +270,16 @@ test(
       assert.equal(instantiated.status, 200);
       assert.equal(instantiated.body['liveId'], 'm9j-live');
 
+      const emptySessions = await request(info, token, 'GET', '/sessions');
+      assert.deepEqual(emptySessions.body['sessions'], []);
+
+      for (const beeId of ['codex', 'dsh']) {
+        await triggerAndSettle(request, info, token, 'm9j-live', beeId, 'go');
+      }
+
       const firstSessions = await request(info, token, 'GET', '/sessions');
       const sessionList = firstSessions.body['sessions'] as Record<string, unknown>[];
-      const sessionIds = sessionList
-        .map((session) => String(session['sessionId']))
-        .sort();
+      const sessionIds = sessionList.map((session) => String(session['sessionId'])).sort();
       const sessionByHarness = new Map(
         sessionList.map((session) => [
           String(session['harness']),
@@ -282,10 +287,6 @@ test(
         ]),
       );
       assert.equal(sessionIds.length, 2);
-
-      for (const beeId of ['codex', 'dsh']) {
-        await triggerAndSettle(request, info, token, 'm9j-live', beeId, 'go');
-      }
 
       const inspected = await request(
         info,
@@ -323,12 +324,10 @@ test(
         [],
       );
       assert.equal(persisted['bees']?.['codex']?.['sessionMode'], 'fresh_once');
-      const freshMappings = JSON.parse(
-        readFileSync(join(daemonDir, 'graph-bindings.json'), 'utf8'),
-      ) as Record<string, any>;
-      assert.deepEqual(
-        Object.keys(freshMappings['bindings']?.['m9j-live'] as object).sort(),
-        ['codex', 'dsh'],
+      assert.equal(
+        existsSync(join(daemonDir, 'graph-bindings.json')),
+        false,
+        'fresh_once promotion must not write legacy graph-bindings.json',
       );
 
       const unloaded = await request(info, token, 'POST', '/lives/unload', {

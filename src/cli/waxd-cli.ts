@@ -4,7 +4,6 @@ import type { HarnessAdapter } from '../adapters/harness.js';
 import type { ControlServerInfo } from '../control/server.js';
 import { ControlServer } from '../control/server.js';
 import { LiveHiveCatalog } from '../daemon/live-hive-catalog.js';
-import { GraphBindingStore } from '../graph/binding-store.js';
 import { AdapterPool } from '../session/adapter-pool.js';
 import type { HarnessKind } from '../session/connection.js';
 import { SessionRegistry } from '../session/session-registry.js';
@@ -376,9 +375,6 @@ export async function runWaxdCli(
       runningHarnesses.map((harness) => [harness, pool.workspaceFor(harness)] as const),
     );
     const sessionStore = new ConversationStore(join(daemonDirectory, 'sessions.json'));
-    const bindingStore = new GraphBindingStore(
-      join(daemonDirectory, 'graph-bindings.json'),
-    );
     const catalog = new LiveHiveCatalog(join(daemonDirectory, 'live-catalog.json'));
     const registry = new SessionRegistry({ workspaces, store: sessionStore });
 
@@ -390,7 +386,6 @@ export async function runWaxdCli(
       port: command.port,
       guardTimeoutMs: command.guardTimeoutMs,
       maxWaitMs: command.maxWaitMs,
-      bindingStore,
       catalog,
       sessionIdleTtlMs: command.sessionTtlMs,
       sessionSweepIntervalMs: command.sessionSweepIntervalMs,

@@ -31,7 +31,6 @@ export class LiveHiveHostContext {
   readonly defaultIdleTtlMs: number;
   readonly honeyForGraph: ((graphId: string) => HoneyStore) | undefined;
   readonly restoreHoney: boolean;
-  readonly bindingStore: LiveHiveHostOptions['bindingStore'];
   readonly sleep: (ms: number) => Promise<void>;
   readonly maxWaitMs: number;
   readonly onGuard: ((request: GuardRequest) => Promise<GuardDecision>) | undefined;
@@ -56,7 +55,6 @@ export class LiveHiveHostContext {
     this.now = options.now ?? (() => Date.now());
     this.honeyForGraph = options.honeyForGraph;
     this.restoreHoney = readBooleanOption(options.restoreHoney, 'restoreHoney', true);
-    this.bindingStore = options.bindingStore;
     this.defaultIdleTtlMs =
       options.defaultIdleTtlMs ??
       (options.honeyForGraph === undefined ? 0 : DEFAULT_IDLE_TTL_MS);

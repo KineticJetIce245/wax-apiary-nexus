@@ -204,16 +204,24 @@ Bee = {
     (**Approved, C4**);
   - ordinary fresh (no binding, omitted mode/imported `always`): new session
     per load, no retained mapping (**Approved, C4**);
-  - `fresh_once`: **Planned (M20 C2), H1** — load creates nothing; first
-    activation/trigger lazily creates a session in the host/repository; after
-    the first successful trigger completion it is promoted to an ordinary
+  - `fresh_once`: **Implemented (M20c2, H1/D20)** — load creates no session
+    and writes no binding. First activation/trigger lazily creates the native
+    session with ordinary fresh metadata rules (harness/defaults/project); the
+    empty-prompt path still skips before conversation creation. After the
+    first successful activation completion it is promoted to an ordinary
     explicitly bound forager by writing `bindings[nodeId] = sessionId` into
-    `live.json`. Once bound, `sessionMode` is not treated specially and
-    existing explicit-binding precedence rules apply. Harness/project mismatch
-    is an ordinary binding error, never silent delete/recreate. The new flow
-    does not read or write `<daemonDir>/graph-bindings.json`; the old file is
-    left untouched on disk for a later owner decision. Current load-time
-    creation/mapping behavior is not final.
+    `live.json` (repository save plus service cache update). Once bound,
+    `sessionMode` is not treated specially and explicit-binding precedence
+    applies. Subsequent activations/loads/unloads reuse that session; harness/
+    project mismatch is an ordinary binding error (wrong-project/wrong-harness),
+    never silent delete/recreate. A failed first activation does not promote:
+    the loaded node may keep its lazily created session for retry, reload
+    before success creates a fresh one, and the old unbound session remains
+    until session sweep. If promotion persistence fails, that activation fails
+    (output not committed), the session stays attached for retry, and the next
+    successful activation retries promotion. No flow reads or writes
+    `<daemonDir>/graph-bindings.json`; the old file is left untouched on disk.
+    `GraphBindingStore` and its production wiring are removed.
 - `counter` is a control Bee with config `{ max: positive integer, step?:
   positive integer }` (`step` defaults to 1) and exactly two outgoing beelines,
   `when: "continue"` and `when: "done"`. Each activation adds `step` to its
@@ -478,9 +486,9 @@ Beeline = { beelineId, fromBee, toBee,
   `approval-timeout`; other cancelled -> 409 `execution-cancelled`;
   failed/unknown -> 500. Uncertain submit/close/`stop()` unknown-state rules
   are **TBD** with error handling (H8).
-- `fresh_once`, graph unload and late-result redesign are tracked in
-  DESIGN-DETAILS §9; H2b/H3/H4 unload/wait ownership and late-result mechanics
-  remain **TBD**.
+- `fresh_once` lazy binding is implemented (M20c2) per §3; graph unload and
+  late-result redesign are tracked in DESIGN-DETAILS §9, with H2b/H3/H4
+  unload/wait ownership and late-result mechanics remaining **TBD**.
 
 ## 6. `PheromoneField` and delivery
 
@@ -540,12 +548,13 @@ Beeline = { beelineId, fromBee, toBee,
   .json` stores saved templates. Current Honey lives under
   `<stateRoot>/apiaries/<apiary>/compositions/<liveId>/honey/field.json` and
   `scheduler.json`; daemon files under `<daemonDir>` include `sessions.json`,
-  `live-catalog.json`, legacy `graph-bindings.json`, token/info/lock.
+  `live-catalog.json`, token/info/lock; a legacy `graph-bindings.json` may
+  still exist from an older version but is never read or written.
   **Planned (M20):** target Honey path is
   `<stateRoot>/lives/<liveId>/honey/...`; migration of existing apiaries-path
   state is TBD/open. The current path is a known layout gap, not the target.
-  Legacy `graph-bindings.json` is no longer read or written by the planned
-  fresh_once flow and is left untouched on disk for later owner decision.
+  Legacy `graph-bindings.json` is not read or written by any current flow and
+  is left untouched on disk for a later owner decision.
 - There is no `runs/` directory, run store or durable output history. Last
   output is memory-only. No log file exists in Honey today. Individual files
   are atomic but multiple files are not one transaction.

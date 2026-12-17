@@ -113,7 +113,7 @@
       "parameters": 2
     },
     "src/cli/waxd-cli.ts::function runWaxdCli": {
-      "lines": 113,
+      "lines": 109,
       "cyclomatic": 11,
       "nesting": 2,
       "parameters": 2
@@ -185,8 +185,8 @@
       "parameters": 1
     },
     "src/control/server-lifecycle.ts::method ControlServerLifecycle.startInternal": {
-      "lines": 140,
-      "cyclomatic": 17,
+      "lines": 137,
+      "cyclomatic": 16,
       "nesting": 2,
       "parameters": 0
     },
@@ -208,13 +208,13 @@
       "constructorDependencies": 1
     },
     "src/daemon/graph-host/context.ts::constructor LiveHiveHostContext": {
-      "lines": 62,
+      "lines": 61,
       "cyclomatic": 12,
       "nesting": 1,
       "parameters": 1
     },
     "src/daemon/graph-host/lifecycle.ts::function loadGraphLocked": {
-      "lines": 172,
+      "lines": 171,
       "cyclomatic": 25,
       "nesting": 3,
       "parameters": 4
@@ -332,9 +332,9 @@
       "parameters": 2
     },
     "src/session/instantiate-foragers.ts::function instantiateForagers": {
-      "lines": 246,
-      "cyclomatic": 32,
-      "nesting": 7,
+      "lines": 147,
+      "cyclomatic": 17,
+      "nesting": 3,
       "parameters": 1
     },
     "src/session/session-sweeper.ts::function sweepIdleSessions": {
@@ -378,8 +378,8 @@
       "nesting": 0,
       "parameters": 1
     },
-    "tests/control-cli-live.test.ts::arrow <anonymous@26>": {
-      "lines": 192,
+    "tests/control-cli-live.test.ts::arrow <anonymous@25>": {
+      "lines": 191,
       "cyclomatic": 11,
       "nesting": 0,
       "parameters": 1
@@ -504,7 +504,7 @@
       "nesting": 0,
       "parameters": 1
     },
-    "tests/control-server-lives.test.ts::arrow <anonymous@64>": {
+    "tests/control-server-lives.test.ts::arrow <anonymous@63>": {
       "lines": 125,
       "cyclomatic": 3,
       "nesting": 2,
@@ -552,115 +552,109 @@
       "nesting": 1,
       "parameters": 0
     },
-    "tests/graph-binding-store.test.ts::arrow <anonymous@159>": {
-      "lines": 79,
-      "cyclomatic": 2,
-      "nesting": 1,
-      "parameters": 0
-    },
-    "tests/graph-host-execution.test.ts::arrow <anonymous@110>": {
+    "tests/graph-host-execution.test.ts::arrow <anonymous@109>": {
       "lines": 84,
       "cyclomatic": 4,
       "nesting": 1,
       "parameters": 1
     },
-    "tests/graph-host-execution.test.ts::arrow <anonymous@195>": {
+    "tests/graph-host-execution.test.ts::arrow <anonymous@194>": {
       "lines": 57,
       "cyclomatic": 1,
       "nesting": 0,
       "parameters": 1
     },
-    "tests/graph-host-execution.test.ts::arrow <anonymous@458>": {
+    "tests/graph-host-execution.test.ts::arrow <anonymous@457>": {
       "lines": 68,
       "cyclomatic": 1,
       "nesting": 0,
       "parameters": 1
     },
-    "tests/graph-host-lifecycle.test.ts::arrow <anonymous@107>": {
-      "lines": 59,
-      "cyclomatic": 1,
-      "nesting": 0,
-      "parameters": 1
-    },
-    "tests/graph-host-lifecycle.test.ts::arrow <anonymous@167>": {
+    "tests/graph-host-lifecycle.test.ts::arrow <anonymous@159>": {
       "lines": 53,
       "cyclomatic": 1,
       "nesting": 0,
       "parameters": 1
     },
-    "tests/graph-host-lifecycle.test.ts::arrow <anonymous@270>": {
+    "tests/graph-host-lifecycle.test.ts::arrow <anonymous@262>": {
       "lines": 64,
       "cyclomatic": 1,
       "nesting": 0,
       "parameters": 1
     },
-    "tests/graph-host-persistence-recovery.test.ts::arrow <anonymous@123>": {
-      "lines": 62,
-      "cyclomatic": 1,
-      "nesting": 0,
-      "parameters": 1
-    },
-    "tests/graph-host-persistence-recovery.test.ts::arrow <anonymous@186>": {
-      "lines": 60,
-      "cyclomatic": 3,
-      "nesting": 1,
-      "parameters": 1
-    },
-    "tests/graph-host-persistence-recovery.test.ts::arrow <anonymous@247>": {
-      "lines": 54,
-      "cyclomatic": 1,
-      "nesting": 0,
-      "parameters": 1
-    },
-    "tests/graph-host-persistence-recovery.test.ts::arrow <anonymous@302>": {
-      "lines": 58,
-      "cyclomatic": 1,
-      "nesting": 0,
-      "parameters": 1
-    },
-    "tests/graph-host-persistence-recovery.test.ts::arrow <anonymous@361>": {
-      "lines": 61,
-      "cyclomatic": 1,
-      "nesting": 0,
-      "parameters": 1
-    },
-    "tests/graph-host-persistence-recovery.test.ts::arrow <anonymous@52>": {
-      "lines": 70,
-      "cyclomatic": 1,
-      "nesting": 0,
-      "parameters": 1
-    },
-    "tests/graph-host-persistence-save.test.ts::arrow <anonymous@209>": {
-      "lines": 57,
-      "cyclomatic": 1,
-      "nesting": 0,
-      "parameters": 1
-    },
-    "tests/graph-host-persistence-save.test.ts::arrow <anonymous@280>": {
+    "tests/graph-host-lifecycle.test.ts::arrow <anonymous@99>": {
       "lines": 59,
       "cyclomatic": 1,
       "nesting": 0,
       "parameters": 1
     },
-    "tests/graph-host-persistence-save.test.ts::arrow <anonymous@340>": {
-      "lines": 95,
+    "tests/graph-host-persistence-recovery.test.ts::arrow <anonymous@122>": {
+      "lines": 62,
       "cyclomatic": 1,
       "nesting": 0,
       "parameters": 1
     },
-    "tests/graph-host-persistence-save.test.ts::arrow <anonymous@436>": {
+    "tests/graph-host-persistence-recovery.test.ts::arrow <anonymous@185>": {
+      "lines": 60,
+      "cyclomatic": 3,
+      "nesting": 1,
+      "parameters": 1
+    },
+    "tests/graph-host-persistence-recovery.test.ts::arrow <anonymous@246>": {
+      "lines": 52,
+      "cyclomatic": 1,
+      "nesting": 0,
+      "parameters": 1
+    },
+    "tests/graph-host-persistence-recovery.test.ts::arrow <anonymous@299>": {
+      "lines": 53,
+      "cyclomatic": 1,
+      "nesting": 0,
+      "parameters": 1
+    },
+    "tests/graph-host-persistence-recovery.test.ts::arrow <anonymous@353>": {
+      "lines": 61,
+      "cyclomatic": 1,
+      "nesting": 0,
+      "parameters": 1
+    },
+    "tests/graph-host-persistence-recovery.test.ts::arrow <anonymous@51>": {
+      "lines": 70,
+      "cyclomatic": 1,
+      "nesting": 0,
+      "parameters": 1
+    },
+    "tests/graph-host-persistence-save.test.ts::arrow <anonymous@208>": {
       "lines": 57,
       "cyclomatic": 1,
       "nesting": 0,
       "parameters": 1
     },
-    "tests/graph-host-persistence-save.test.ts::arrow <anonymous@91>": {
+    "tests/graph-host-persistence-save.test.ts::arrow <anonymous@279>": {
+      "lines": 59,
+      "cyclomatic": 1,
+      "nesting": 0,
+      "parameters": 1
+    },
+    "tests/graph-host-persistence-save.test.ts::arrow <anonymous@339>": {
+      "lines": 95,
+      "cyclomatic": 1,
+      "nesting": 0,
+      "parameters": 1
+    },
+    "tests/graph-host-persistence-save.test.ts::arrow <anonymous@435>": {
+      "lines": 57,
+      "cyclomatic": 1,
+      "nesting": 0,
+      "parameters": 1
+    },
+    "tests/graph-host-persistence-save.test.ts::arrow <anonymous@90>": {
       "lines": 72,
       "cyclomatic": 2,
       "nesting": 1,
       "parameters": 1
     },
-    "tests/graph-host-read.test.ts::arrow <anonymous@157>": {
+    "tests/graph-host-read.test.ts::arrow <anonymous@156>": {
       "lines": 85,
       "cyclomatic": 1,
       "nesting": 0,
@@ -672,31 +666,19 @@
       "nesting": 1,
       "parameters": 1
     },
-    "tests/instantiate-foragers-fresh-once.test.ts::arrow <anonymous@178>": {
-      "lines": 52,
-      "cyclomatic": 1,
-      "nesting": 0,
-      "parameters": 1
-    },
-    "tests/instantiate-foragers-fresh-once.test.ts::arrow <anonymous@332>": {
-      "lines": 59,
-      "cyclomatic": 1,
-      "nesting": 0,
-      "parameters": 1
-    },
-    "tests/instantiate-foragers-multi-harness.test.ts::arrow <anonymous@55>": {
+    "tests/instantiate-foragers-multi-harness.test.ts::arrow <anonymous@54>": {
       "lines": 72,
       "cyclomatic": 2,
       "nesting": 0,
       "parameters": 1
     },
-    "tests/instantiate-foragers-validation.test.ts::arrow <anonymous@420>": {
+    "tests/instantiate-foragers-validation.test.ts::arrow <anonymous@417>": {
       "lines": 55,
       "cyclomatic": 1,
       "nesting": 0,
       "parameters": 1
     },
-    "tests/instantiate-foragers-validation.test.ts::arrow <anonymous@516>": {
+    "tests/instantiate-foragers-validation.test.ts::arrow <anonymous@513>": {
       "lines": 51,
       "cyclomatic": 1,
       "nesting": 0,
@@ -781,7 +763,7 @@
       "parameters": 1
     },
     "tests/integration/waxd-live-operations.test.ts::arrow <anonymous@192>": {
-      "lines": 304,
+      "lines": 303,
       "cyclomatic": 21,
       "nesting": 2,
       "parameters": 1

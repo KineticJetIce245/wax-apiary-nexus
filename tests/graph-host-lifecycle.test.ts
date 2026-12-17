@@ -23,7 +23,6 @@ import {
   type LiveHiveStatus,
 } from '../src/daemon/graph-host.js';
 import type { GraphBindings } from '../src/graph/binding.js';
-import { GraphBindingStore } from '../src/graph/binding-store.js';
 import type { Project } from '../src/project/kernel.js';
 import {
   parseComposition,
@@ -95,13 +94,6 @@ class GatedCloseFailureAdapter extends FailingCloseAdapter {
   release(): void {
     this.gate.resolve();
   }
-}
-
-function makeBindingStore(): GraphBindingStore {
-  return new GraphBindingStore(
-    join(mkdtempSync(join(tmpdir(), 'wax-m5b-host-bindings-')), 'graph-bindings.json'),
-    { now: () => FIXED_NOW },
-  );
 }
 
 test('duplicate load, invalid bindings and an unknown graph are rejected explicitly', async (t) => {
@@ -473,65 +465,98 @@ test('dispose unloads every Rest graph, is idempotent and refuses later work', a
   assert.equal(env.adapter.allPrompts.at(-1), 'alive');
 });
 
-test('fresh_once keeps its session and mapping across unload and reuses it on reload', async (t) => {
+test('fresh_once loads without a session and promotes only after first success', async (t) => {
   const env = makeEnv();
   const clock = new FakeClock(1_000);
-  const bindingStore = makeBindingStore();
   const host = new LiveHiveHost({
     registry: env.registry,
     now: clock.now,
-    bindingStore,
   });
   t.after(async () => {
     await host.dispose();
     await env.workspace.stop();
   });
   const definition = runnableForagerGraph('once', 'run {{message}}');
-  const bindings: GraphBindings = { only: { kind: 'fresh', mode: 'once' } };
-  await host.loadGraph({ definition, bindings, project: env.project });
-  const session = env.registry.list()[0];
-  assert.ok(session !== undefined);
-  assert.equal(bindingStore.get('once', 'only')?.sessionId, session.sessionId);
+  const promoted: Array<[string, string]> = [];
+  const bindings: GraphBindings = { only: { kind: 'fresh', mode: 'lazy_once' } };
+  await host.loadGraph({
+    definition,
+    bindings,
+    project: env.project,
+    onFreshOncePromoted: (nodeId, sessionId) => {
+      promoted.push([nodeId, sessionId]);
+    },
+  });
+  assert.deepEqual(env.adapter.createdNativeIds, []);
+  assert.deepEqual(env.registry.list(), []);
+  assert.equal(host.bindingsOf('once').size, 0);
 
   const first = await triggerRun(host, 'once', 'only', text('one'));
   assert.equal(first.rest, true);
+  const session = env.registry.list()[0];
+  assert.ok(session !== undefined);
+  assert.deepEqual(promoted, [['only', session.sessionId]]);
+
+  await triggerRun(host, 'once', 'only', text('two'));
+  assert.deepEqual(env.adapter.createdNativeIds, ['native-1']);
+  assert.deepEqual(promptsFor(env.adapter, 'native-1'), ['run one', 'run two']);
+  assert.equal(promoted.length, 1);
+});
+
+test('promoted fresh_once binding survives unload and reload and is retained on dispose', async (t) => {
+  const env = makeEnv();
+  const clock = new FakeClock(1_000);
+  const host = new LiveHiveHost({
+    registry: env.registry,
+    now: clock.now,
+  });
+  t.after(async () => {
+    await host.dispose();
+    await env.workspace.stop();
+  });
+  const definition = runnableForagerGraph('once', 'run {{message}}');
+  const promoted: string[] = [];
+  await host.loadGraph({
+    definition,
+    bindings: { only: { kind: 'fresh', mode: 'lazy_once' } },
+    project: env.project,
+    onFreshOncePromoted: (_nodeId, sessionId) => {
+      promoted.push(sessionId);
+    },
+  });
+  await triggerRun(host, 'once', 'only', text('one'));
+  const session = env.registry.list()[0];
+  assert.ok(session !== undefined);
   assert.equal(await host.unload('once'), true);
   assert.equal(host.statusOf('once'), undefined);
-
-  // A normal unload retains both the WAX session and the resolved mapping.
   assert.deepEqual(env.adapter.closedNativeIds, []);
   assert.equal(env.registry.get(session.sessionId)?.sessionId, session.sessionId);
   assert.ok(env.workspace.getConversation(session.sessionId) !== undefined);
-  assert.equal(bindingStore.get('once', 'only')?.sessionId, session.sessionId);
   assert.equal(workspaceListenerCount(env.workspace), 0);
-
-  await host.loadGraph({ definition, bindings, project: env.project });
-  // Reload reused the existing session: no native conversation was created.
+  await host.loadGraph({
+    definition,
+    bindings: { only: { kind: 'session', sessionId: session.sessionId } },
+    project: env.project,
+  });
   assert.deepEqual(env.adapter.createdNativeIds, ['native-1']);
   assert.equal(env.registry.list().length, 1);
   assert.equal(env.registry.list()[0]?.sessionId, session.sessionId);
   assert.equal(workspaceListenerCount(env.workspace), 1);
-
-  const second = await triggerRun(host, 'once', 'only', text('two'));
-  assert.equal(second.rest, true);
-  assert.deepEqual(promptsFor(env.adapter, 'native-1'), ['run one', 'run two']);
-
-  // dispose follows the same retention rule: a fresh_once session is not closed.
+  await triggerRun(host, 'once', 'only', text('three'));
+  assert.deepEqual(promptsFor(env.adapter, 'native-1'), ['run one', 'run three']);
+  assert.deepEqual(promoted, [session.sessionId]);
   await host.dispose();
   assert.deepEqual(host.status(), []);
   assert.deepEqual(env.adapter.closedNativeIds, []);
   assert.equal(env.registry.get(session.sessionId)?.sessionId, session.sessionId);
-  assert.equal(bindingStore.get('once', 'only')?.sessionId, session.sessionId);
 });
 
 test('fresh_always is retained on unload and a reload creates a new session', async (t) => {
   const env = makeEnv();
   const clock = new FakeClock(1_000);
-  const bindingStore = makeBindingStore();
   const host = new LiveHiveHost({
     registry: env.registry,
     now: clock.now,
-    bindingStore,
   });
   t.after(async () => {
     await host.dispose();
@@ -552,7 +577,6 @@ test('fresh_always is retained on unload and a reload creates a new session', as
     [first.sessionId],
   );
   assert.equal(env.registry.get(first.sessionId)?.sessionId, first.sessionId);
-  assert.deepEqual(bindingStore.snapshot(), []);
 
   await host.loadGraph({ definition, bindings, project: env.project });
   const sessionIds = env.registry.list().map((record) => record.sessionId);
@@ -562,7 +586,6 @@ test('fresh_always is retained on unload and a reload creates a new session', as
   assert.ok(secondSessionId !== undefined);
   assert.deepEqual(env.adapter.createdNativeIds, ['native-1', 'native-2']);
   assert.deepEqual(env.adapter.closedNativeIds, []);
-  assert.deepEqual(bindingStore.snapshot(), []);
 
   const result = await triggerRun(host, 'always', 'only', text('go'));
   assert.equal(result.rest, true);
@@ -572,11 +595,9 @@ test('fresh_always is retained on unload and a reload creates a new session', as
 test('an idle sweep retains a fresh_once session and the reload still reuses it', async (t) => {
   const env = makeEnv();
   const clock = new FakeClock(1_000);
-  const bindingStore = makeBindingStore();
   const host = new LiveHiveHost({
     registry: env.registry,
     now: clock.now,
-    bindingStore,
   });
   t.after(async () => {
     await host.dispose();
@@ -584,17 +605,23 @@ test('an idle sweep retains a fresh_once session and the reload still reuses it'
   });
 
   const definition = runnableForagerGraph('once-sweep', 'run {{message}}');
-  const bindings: GraphBindings = { only: { kind: 'fresh', mode: 'once' } };
+  const promoted: string[] = [];
+  const bindings: GraphBindings = { only: { kind: 'fresh', mode: 'lazy_once' } };
   await host.loadGraph({
     definition,
     bindings,
     project: env.project,
     idleTtlMs: 100,
+    onFreshOncePromoted: (_nodeId, sessionId) => {
+      promoted.push(sessionId);
+    },
   });
-  const session = env.registry.list()[0];
-  assert.ok(session !== undefined);
+  assert.equal(env.registry.list().length, 0);
   const triggered = await triggerRun(host, 'once-sweep', 'only', text('one'));
   assert.equal(triggered.rest, true);
+  const session = env.registry.list()[0];
+  assert.ok(session !== undefined);
+  assert.deepEqual(promoted, [session.sessionId]);
 
   clock.advance(100);
   const report = await host.sweep();
@@ -602,14 +629,18 @@ test('an idle sweep retains a fresh_once session and the reload still reuses it'
   assert.equal(host.statusOf('once-sweep'), undefined);
   assert.deepEqual(env.adapter.closedNativeIds, []);
   assert.equal(env.registry.get(session.sessionId)?.sessionId, session.sessionId);
-  assert.equal(bindingStore.get('once-sweep', 'only')?.sessionId, session.sessionId);
 
-  await host.loadGraph({ definition, bindings, project: env.project });
+  await host.loadGraph({
+    definition,
+    bindings: { only: { kind: 'session', sessionId: session.sessionId } },
+    project: env.project,
+  });
   assert.deepEqual(env.adapter.createdNativeIds, ['native-1']);
   assert.equal(env.registry.list()[0]?.sessionId, session.sessionId);
   const second = await triggerRun(host, 'once-sweep', 'only', text('two'));
   assert.equal(second.rest, true);
   assert.deepEqual(promptsFor(env.adapter, 'native-1'), ['run one', 'run two']);
+  assert.equal(promoted.length, 1);
 });
 
 test('host rejects timer options outside the Node timer delay bound', () => {

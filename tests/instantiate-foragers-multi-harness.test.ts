@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import type { GraphBindings } from '../src/graph/binding.js';
-import { GraphBindingStore } from '../src/graph/binding-store.js';
 import type { Project } from '../src/project/kernel.js';
 import {
   parseComposition,
@@ -125,7 +124,7 @@ test('routes each forager binding to its own harness workspace', async (t) => {
   assert.deepEqual(dshAdapter.prompts, ['fresh dsh two']);
 });
 
-test('fresh_once mapping is reused for an explicit harness', async (t) => {
+test('lazy_once creates on first activation with its explicit harness and reuses it', async (t) => {
   const codexAdapter = new FakeAdapter({ output: 'codex-output' });
   const dshAdapter = new FakeAdapter({ output: 'dsh-output' });
   const codexWorkspace = new Workspace(codexAdapter);
@@ -143,32 +142,31 @@ test('fresh_once mapping is reused for an explicit harness', async (t) => {
     ]),
     now: () => FIXED_NOW,
   });
-  const bindingStore = new GraphBindingStore(
-    join(mkdtempSync(join(tmpdir(), 'wax-m9a-once-')), 'graph-bindings.json'),
-    { now: () => FIXED_NOW },
-  );
   const definition = makeDefinition({ only: foragerNode('run {{message}}') });
-  const options = {
+  const promoted: string[] = [];
+  const instantiated = await instantiateForagers({
     definition,
-    graphId: 'once-dsh',
-    bindings: { only: { kind: 'fresh', mode: 'once', harness: 'dsh' } } satisfies GraphBindings,
+    bindings: { only: { kind: 'fresh', mode: 'lazy_once', harness: 'dsh' } } satisfies GraphBindings,
     registry,
     project,
-    bindingStore,
-  } as const;
+    onFreshOncePromoted: (_nodeId, sessionId) => {
+      promoted.push(sessionId);
+    },
+  });
+  t.after(() => instantiated.dispose());
+  assert.equal(registry.list().length, 0);
+  assert.equal(dshAdapter.displayNames.length, 0);
+  assert.equal(codexAdapter.displayNames.length, 0);
 
-  const first = await instantiateForagers(options);
-  t.after(() => first.dispose());
-  const created = first.sessions.get('only');
+  await instantiated.routing.execute(foragerOf(definition, 'only'), text('one'));
+  const created = instantiated.sessions.get('only');
   assert.ok(created !== undefined);
   assert.equal(created.harness, 'dsh');
-  assert.equal(bindingStore.get('once-dsh', 'only')?.harness, 'dsh');
-  assert.deepEqual(first.createdSessionIds, [created.sessionId]);
+  assert.deepEqual(promoted, [created.sessionId]);
 
-  const second = await instantiateForagers(options);
-  t.after(() => second.dispose());
-  assert.deepEqual(second.createdSessionIds, []);
-  assert.equal(second.sessions.get('only')?.sessionId, created.sessionId);
+  await instantiated.routing.execute(foragerOf(definition, 'only'), text('two'));
+  assert.equal(instantiated.sessions.get('only')?.sessionId, created.sessionId);
   assert.equal(dshAdapter.displayNames.length, 1);
   assert.equal(codexAdapter.displayNames.length, 0);
+  assert.deepEqual(dshAdapter.prompts, ['run one', 'run two']);
 });

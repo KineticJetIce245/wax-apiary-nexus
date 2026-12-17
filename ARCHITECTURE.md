@@ -475,12 +475,26 @@ it is not part of the final design.
 Undefined areas:
 
 1. Backpressure/freeze: queue full, freeze/resume, timeout, fairness.
-2. Process stop: Ctrl+C, SIGTERM, SIGKILL.
+2. Process stop: Ctrl+C, SIGTERM, SIGKILL. This includes process-level failure
+   containment: a rejected promise nobody awaits, an exception thrown from a
+   background timer or an adapter event handler, and the rule for logging plus
+   controlled shutdown/restart when one occurs.
 3. Power loss and disk: atomic writes, multi-file consistency, corruption.
+   `honey/field.json`, `honey/scheduler.json` and `live.json` are each written
+   atomically on their own, but the three files are not one transaction and the
+   order between them has no consistency contract. A crash between writes can
+   leave a newer field snapshot beside an older `live.json` (or vice versa).
 4. Native harness: child exit/orphan, session busy/unknown.
 5. Field recovery: a restored active waiting for its result, open assemble groups, no replay.
-6. Partial fan-out and gather timeout.
-7. Observability: typed errors, logs, inspect.
+6. Partial fan-out and gather timeout. An assemble group or batch accumulator
+   that never reaches its completion condition has no timeout or abort path; it
+   stays in field state and keeps `rest` false until a closing input or an
+   unload.
+7. Observability: typed errors, logs, inspect. Structured runtime log entries
+   and host cleanup/scheduler events have no sink in the default `waxd`
+   composition; in that composition they are discarded. Where those records
+   should go (console, file, API) is not defined, and so is any dropped-item
+   counter or query surface.
 
 Principles: no silent loss; any drop must be recorded; no automatic replay of
 side-effecting work; fail closed when state is uncertain.
@@ -547,8 +561,13 @@ side-effecting work; fail closed when state is uncertain.
   records, per-trace limits, the old wake route, the mailbox name and its error
   codes, the dispatch timeout, and the synchronous answer wait. There are no
   aliases.
-- **Target, not implemented:** real Codex+DSH spread/gather evidence (M19g) and
-  independent conformance review (M19h).
+- **Recorded as completed on 2026-12-02:** real Codex+DSH spread/gather evidence
+  (M19g) and the independent conformance review (M19h). The review's three
+  findings were fixed and covered by regression and native tests (see
+  `../docs/progress.md`); no second independent verdict after the fixes is
+  recorded there.
+- **Not defined / not implemented:** the §4.14 error-handling design and the
+  Honey directory layout (A23/C05, M20); see §8.
 
 ## 7. Public names and API
 
@@ -585,24 +604,42 @@ The legacy graph control surface and its client commands were removed in an earl
 ## 8. Current implementation gap
 
 The delivery-only closeout and the M19 object model are implemented; §6.1
-records the aligned and removed surface. M19a–M19f cover free JSON `Value`,
+records the aligned and removed surface. M19a–M19h cover free JSON `Value`,
 `{ value }` `Pheromone`, queue entries with `enqueuedAt`, Bee
 `reads`/`writes`/`fallback`/`filter`, spread `clone`/`cleave`, gather
 `assemble`/`batch`, per-Bee drain, the resumable unload lifecycle, the B
-`live.json` schema, HTTP/CLI input JSON, old Honey 409 and the document sync.
+`live.json` schema, HTTP/CLI input JSON, old Honey 409, the document sync, real
+mixed Codex+DSH evidence and the independent review follow-ups.
 Remaining:
 
-- M19g: real Codex+DSH spread/gather evidence;
-- M19h: independent conformance review.
+- **§4.14 error handling is not defined.** The current placeholder is §9
+  (error + drop). Concretely visible in the code today:
+  - no `unhandledRejection`/`uncaughtException` handler exists under `src/`;
+    process-level listeners are limited to SIGINT/SIGTERM in `waxd-cli.ts`;
+  - `field.json`, `scheduler.json` and `live.json` are individually atomic but
+    not a transaction across files (`atomic-write.ts` vs `lifecycle.ts` save
+    order and `LiveHiveService.save`/`unload`);
+  - an incomplete assemble group or batch accumulator has no timeout
+    (`gather-state.ts` only expires tombstones);
+  - the structured runtime log (`onLog`) and the host cleanup-event sink
+    (`onEvent`) have no consumer in the default `waxd` composition
+    (`runtimeOptionsFor` passes no `onLog`; `server-lifecycle.ts` passes no
+    `onEvent`; the server logger defaults to a no-op).
+- **Honey directory layout (A23/C05)**: the code still uses
+  `apiaries/<apiary>/compositions/<liveId>/honey/...`, while §5 specifies
+  `lives/<liveId>/honey/...`. That is a separate persistence-layout slice
+  (M20 in the local plan); it needs an owner decision and a migration for
+  existing state roots. Until then do not treat the current path as the target
+  and do not silently move or delete old state.
+- **B surface vs runtime capabilities.** `live.json` cannot express the
+  runtime-internal `counter` kind (the reverse codec rejects it), and it does
+  not expose per-Bee `minIntervalMs` or the composition defaults
+  `queueMax`/`queueTtlMs`/`minIntervalMs`; the runtime defaults (1000 ms, 1024,
+  7 days, 1000 ms) always apply through B. Public loop safety is therefore
+  `condition` plus receptor overflow. Whether B should expose these is an owner
+  decision; until then they are current implementation gaps, not target rules.
 
 There is no backcompat and no aliases.
-
-One separate gap remains: the Honey directory layout (A23/C05): the code
-still uses `apiaries/<apiary>/compositions/<liveId>/honey/...`, while §5 specifies
-`lives/<liveId>/honey/...`. That is a separate persistence-layout slice, not part
-of the delivery/field closeout. It needs an owner decision and a migration for
-existing state roots; until then do not treat the current path as the target and
-do not silently move or delete old state.
 
 ## 9. Temporary design
 
@@ -631,7 +668,9 @@ When one of the cases above occurs:
 
 1. The operation fails fast with a typed error and a structured log. The log
    carries the node/edge, the reason, and the dropped item/operation; it never
-   carries a prompt/output/token body.
+   carries a prompt/output/token body. Current wiring gap: the runtime emits
+   these entries only when an `onLog` sink is supplied, and the default `waxd`
+   composition does not supply one, so today they are discarded (§8).
 2. The incoming item/operation is dropped. It is not enqueued, retried, replayed,
    or held for a later freeze.
 3. `waxd` continues; other Bees and LiveHives are unaffected.
@@ -664,7 +703,8 @@ When one of the cases above occurs:
 - Restart does not replay a dropped item; the caller must re-deliver if it still
   wants the work.
 - Logs are the observable record. There is no wait/subscribe/query for a dropped
-  item, and no new identity is minted.
+  item, and no new identity is minted. As noted in §8, this log sink is not
+  wired in the default composition today.
 - A restored active waits for its native result. If the daemon process restarts, that result is not reachable by the new process; the active stays until a later delivery or an operator decision. This is a temporary limitation, not a final recovery guarantee.
 - This temporary design does not define what happens to an assemble group left
   incomplete by a drop; that is part of the final error design (§4.14).

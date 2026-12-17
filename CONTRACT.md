@@ -1,12 +1,16 @@
 # WAX Apiary neXus — LiveHive Contract
 
-Status: **current contract** (M19f, 2026-11-26). The M19 object model is
-implemented through the B layer and the public control/CLI surface: free JSON
-`Value`, `Pheromone` = `{ value }` with no id, Bee `reads`/`writes`/`fallback`/
-`filter`, spread `clone`/`cleave` by BeeId, gather `assemble`/`batch`, per-Bee
-drain, and the resumable unload lifecycle. Real mixed Codex+DSH spread/gather
-evidence is still M19g; the independent review is M19h. The separate Honey
-directory layout gap (A23/C05) is unchanged.
+Status: **current contract** (M19h, 2026-12-02; document sync 2026-12-13). The
+M19 object model is implemented through the B layer and the public control/CLI
+surface: free JSON `Value`, `Pheromone` = `{ value }` with no id, Bee
+`reads`/`writes`/`fallback`/`filter`, spread `clone`/`cleave` by BeeId, gather
+`assemble`/`batch`, per-Bee drain, and the resumable unload lifecycle. Real
+mixed Codex+DSH spread/gather evidence (M19g) and the independent review
+follow-ups (M19h) are recorded in `../docs/progress.md`. Still open: the
+ARCHITECTURE §4.14 error-handling final design (not defined; this contract only
+records the current temporary behavior) and the separate Honey directory layout
+gap (A23/C05). `live.json` is the B surface; runtime-internal kinds and limits
+it cannot express are listed in ARCHITECTURE §8.
 
 ## 1. Scope
 
@@ -110,7 +114,7 @@ document with `branches`, `required` or `combine` is rejected, not migrated.
 ```text
 Bee = {
   beeId,
-  kind,          // forager | worker | condition | spread | gather | user
+  kind,          // forager | worker | condition | spread | gather | user (no counter in live.json)
   config,
   reads?,        // dot paths needed from the value
   writes?,       // dot paths required in the filtered reply
@@ -125,6 +129,11 @@ Bee = {
 - `beeId` is unique within a LiveHive.
 - `forager` requires a session; `worker` runs argv; `condition` selects
   beelines; `spread`/`gather` are field control; `user` waits on hover.
+- The B schema has no `counter` kind. The runtime engine supports `counter`
+  (internal `CompositionDefinition` only); public loop safety is `condition`
+  plus receptor overflow. `live.json` also does not expose per-Bee
+  `minIntervalMs` or the composition defaults (`queueMax`/`queueTtlMs`/
+  `minIntervalMs`); runtime defaults apply.
 - `roleLabel` is a comment/label; it does not route and does not bind a session.
 - `sessionMode`:
   - `reuse`: a binding must exist;
@@ -201,8 +210,10 @@ Beeline = {
 ```
 
 - `beelineId` is unique within a LiveHive.
-- `when` is a condition outcome only. A normal edge has no `when`; there is no
-  branch label and no spread/gather branch.
+- `when` is a condition outcome only (`true`/`false`) on the B surface. A normal
+  edge has no `when`; there is no branch label and no spread/gather branch. The
+  runtime's internal `counter` uses `continue`/`done`, which `live.json` cannot
+  express.
 - A beeline is not runtime state; it does not hold a session.
 
 ## 5. Session
@@ -268,9 +279,10 @@ Session = {
   `field.json`, is not a run history, and is released on `unload`.
 - A loop is bounded by `counter`/`condition` and receptor overflow (`queueMax`);
   there is no per-trace hop or duration budget.
-- `maxWaitMs` is a host wait bound for `settle`/save/unload/dispatch, not an
-  execution budget; `queueTtlMs` is a per-receptor waiting TTL from the enqueue
-  instant, not a message lifetime.
+- `maxWaitMs` is a host wait bound for `settle`/save/dispatch, not an execution
+  budget; explicit `unload` snapshots immediately and does not wait for it
+  (§7). `queueTtlMs` is a per-receptor waiting TTL from the enqueue instant, not
+  a message lifetime.
 - `load` restores receptors/pending/hover/active/open gather groups. A restored
   active Pheromone stays active and waits for its own native result. It is never
   replayed; a late result completes the same activation.
@@ -282,8 +294,10 @@ Session = {
 
 - `load`: read `live.json` + Honey; memory becomes authoritative. A live with a
   legacy/incompatible Honey snapshot fails closed and is **not** migrated.
-- `save`: flush field/scheduler/log to Honey; overwrite `live.json`. It does not
-  make the output cache durable.
+- `save`: flush field and scheduler state to Honey, then overwrite `live.json`.
+  It does not make the output cache durable. There is no log file in Honey;
+  structured runtime logs are not wired to a sink by the default daemon
+  (ARCHITECTURE §8).
 - `unload`: also overwrite `live.json`, then snapshot and release the
   field/runtime immediately; an active native execution is detached and its
   late result loads the field again. Sessions remain. The field's last output is

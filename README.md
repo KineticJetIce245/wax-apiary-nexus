@@ -4,7 +4,7 @@ WAX Apiary neXus is a local coordination runtime for composing native AI harness
 
 It is not a new agent runtime. Each harness stays native; WAX coordinates LiveHives, bees, sessions, work, waits, and persistence around it.
 
-The code is a B prototype with a single daemon and one control endpoint. The M19 object model and B/public surface are implemented; real mixed Codex+DSH spread/gather evidence remains M19g.
+The code is a B prototype with a single daemon and one control endpoint. The M19 object model and B/public surface are implemented, and real mixed Codex+DSH spread/gather evidence is recorded in M19g/M19h (2026-12-02, `../docs/progress.md`). Open design gap: ARCHITECTURE §4.14 error handling is not defined; the Honey directory layout (A23/C05) is also still open.
 
 ## Target
 
@@ -27,12 +27,12 @@ waxd
 - **Beeline is a connection.** A condition beeline carries `when: "true" | "false"`. A normal edge has no outcome label. There is no spread/gather branch.
 - **Spread is config-only.** `{ strategy: "clone", targets }` copies the value to ordered/list/map BeeId targets; `{ strategy: "cleave", targets: { BeeId: [dot paths] } }` projects each part. Spread creates no beelines, keeps no tracking, and writes no last output.
 - **Gather is one receptor.** `strategy: "assemble"` (default) accumulates per-type queues until every type reaches `count`, then emits `{ type: [entries] }`; `groupBy` can key groups, and closed keyed groups keep tombstones. `strategy: "batch"` accumulates until one input matches `batch.signal`, consumes the signal, and flushes every declared type (empty arrays included). `typeQueueMax` defaults to 256. An unmatched/ambiguous type, missing path, full type queue or closed group is a typed drop.
-- **`trigger` is delivery.** `trigger(liveId, beeId, input)` packages one Pheromone into the target bee's receptor and returns `202 {ok:true}`. `input` is a string (packaged as `{message}`) or a JSON object used as-is. There is no run id, no trace id and no result query; execution state is observed through `inspect`, output and logs. A session-bound prompt is admitted by the WAX `DshAcpAdapter`, not by a second WAX session queue.
+- **`trigger` is delivery.** `trigger(liveId, beeId, input)` packages one Pheromone into the target bee's receptor and returns `202 {ok:true}`. `input` is a string (packaged as `{message}`) or a JSON object used as-is. There is no run id, no trace id and no result query; execution state is observed through `inspect` and `output`. (The runtime's structured log sink is not wired into the default daemon; see Known limits.) A session-bound prompt is admitted by the WAX `DshAcpAdapter`, not by a second WAX session queue.
 - **`answer` is delivery too.** It binds a value to an existing user hover and returns `202 {ok:true}`; the field continues, the HTTP request ends. The same string-or-object input rule applies.
 - **`dispatch` is an ephemeral one-bee graph.** It delivers the prompt through the same admission/approval path, returns `202 {ok:true}`, and never returns the model output or a run handle. The graph is released at silent end and is not persisted as a LiveHive. Dispatch input is also string-or-object.
-- **Per-Bee drain.** Each awake Bee drives its own receptor; there is no field-wide pump and no `maxPumps`. `minIntervalMs` is a per-node pacing minimum. `settle(maxWaitMs?)` is an observation with a host wait bound, not an execution budget.
+- **Per-Bee drain.** Each awake Bee drives its own receptor; there is no field-wide pump and no `maxPumps`. `minIntervalMs` is a per-node pacing minimum in the runtime (`live.json` does not expose it today; see Known limits). `settle(maxWaitMs?)` is an observation with a host wait bound, not an execution budget.
 - **Output ownership.** The field keeps each Bee's last completed output in memory (any `Value`) until `unload`. Gather packages are outputs; condition/counter/spread are not. There is no run history store and no run-record directory. A durable result must be written by a downstream Bee.
-- **No per-trace loop budget.** Loops are bounded by `counter`/`condition` and receptor overflow; every LiveHive must have a finite `queueMax`.
+- **No per-trace loop budget.** At runtime, loops are bounded by `counter`/`condition` and receptor overflow; `live.json` can only express `condition`, and its receptor capacity is the runtime default `queueMax` (1024).
 - **`receptor`, not mailbox.** A Bee's waiting list is its receptor; overflow errors are `bee-receptor-full` and `bee-receptor-block-timeout`. `queueMax` is the receptor capacity.
 - **WAX is low priority.** If a user is using the session directly, a WAX prompt waits in adapter admission.
 - **ACP owns approvals.** An ACP session is the sole owner of its approval channel; there is no unowned-approval pass-through and no GUI approval. ACP is automation-only: a GUI may list/resume a persisted session but cannot receive or answer its live approvals. A separate send-message ingress may be reserved, but it cannot decide approvals.
@@ -98,7 +98,7 @@ There is no Agent object, no Revision/Definition object, and no Actor object.
 
 ## Known limits
 
-- Real mixed Codex+DSH spread/gather integration is **not yet verified for M19**; that is M19g. Earlier M18 mixed-harness evidence does not cover the M19 spread/gather shape.
+- Real mixed Codex+DSH spread/gather integration is verified in the M19g/M19h records (`../docs/progress.md`); a local full integration run on 2026-12-12 passed 32/32. Earlier M18 mixed-harness evidence is not the M19 evidence.
 - B `schedules` have no `input` field; scheduled deliveries use `{ message: "" }`.
 - `unload` keeps the durable catalog and sessions; it snapshots and releases immediately. `inspect`/`output` do not refresh TTL. The per-Bee last output is memory-only and is released by `unload`.
 - `answer` can return 429 `bee-receptor-full` when the downstream receptor cannot accept the value; the hover is not consumed and remains answerable.
@@ -111,7 +111,9 @@ There is no Agent object, no Revision/Definition object, and no Actor object.
 - `fresh_once` mappings are schema v2 and require an exact `projectDirectory`; v1 mapping files are rejected, not migrated.
 - Several loaded LiveHives may share one explicit session. A WAX prompt is admitted by the WAX `DshAcpAdapter`: one active execution per session, per-session FIFO, low priority relative to direct user use. `SessionOwnership` is ownership bookkeeping, not a mutex; it does not block sharing, and the adapter FIFO is the prompt gate. The queue is in memory only: a restarted daemon never replays pending work, and there is no public queue id to poll. `answer` is not queued; `dispatch` runs an ephemeral one-bee graph through the same admission path and is not persisted as a LiveHive. A non-queue adapter still rejects a second concurrent prompt with 409 `session-busy`.
 - Loop safety relies on `counter`/`condition` plus receptor overflow; there is no per-trace `maxHops`/`maxDuration`. A composition should set a finite `queueMax`.
-- Real mixed M18 integration had passing coverage before the M19 model change, plus recorded model-format flakes. Do not treat that older evidence as M19 real integration.
+- Error handling is still on the temporary §9 policy (error + drop, no freeze/resume, no gather-group timeout, no process-level `unhandledRejection`/`uncaughtException` handling). `field.json`, `scheduler.json` and `live.json` are individually atomic but not cross-file transactional. The final design is undefined (ARCHITECTURE §4.14); these are tracked in §8, not guaranteed behavior.
+- The structured runtime log (`onLog`) and host cleanup/scheduler events (`onEvent`) are not wired to a sink in the default `waxd` composition; `inspect` and `output` are the observable surface today. No log file is defined in Honey.
+- `live.json` cannot express the runtime-internal `counter` kind, per-Bee `minIntervalMs`, or composition defaults (`queueMax`/`queueTtlMs`/`minIntervalMs`); the runtime defaults apply (pacing 1000 ms, `queueMax` 1024, `queueTtlMs` 7 days). Public loop safety is `condition` plus receptor overflow.
 - Full unit runs under load can show timing flakes: a guard-race/CLI guard-expiry wait, or a 100 ms Codex/DSH adapter timeout (`codex-adapter-resilience`, `dsh-acp-adapter`). The affected file passes alone. These use real timers and are recorded as test-timing flakes, not product regressions.
 - WAX does not control direct Web/TUI prompts. ACP sessions are automation-only: ACP owns their approvals, and the GUI cannot receive or answer them. This is accepted behavior, not a pending GUI feature; there is no approval pass-through. A future send-message ingress is separate from approvals.
 - Guard expiry is explicit: a late decision returns 409 `guard-expired`; deciding an already settled request returns 409 `conflict`. Normal allow/reject/cancel still works.

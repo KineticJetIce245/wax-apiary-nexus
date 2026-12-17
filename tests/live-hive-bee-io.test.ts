@@ -102,7 +102,7 @@ test('fromCompositionDefinition imports non-default Bee I/O', () => {
   assert.deepEqual(imported.bees['draft']?.writes, ['message']);
   assert.deepEqual(imported.bees['draft']?.fallback, { 'meta.topic': 'static-topic' });
   assert.deepEqual(imported.bees['draft']?.filter, { allow: [], deny: ['meta.debug'] });
-  assert.deepEqual(imported.bees['review']?.reads, []);
+  assert.equal(imported.bees['review']?.reads, undefined);
   assert.deepEqual(imported.bees['review']?.writes, ['message']);
 });
 

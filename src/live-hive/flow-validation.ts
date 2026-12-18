@@ -10,7 +10,7 @@ export function branchLabels(
 }
 
 /**
- * Semantic graph checks for a B document: outgoing/beeline agreement, the
+ * Semantic graph checks for a LiveHive document: outgoing/beeline agreement, the
  * condition true/false pair, the counter continue/done pair, the spread target
  * list and per-kind edge limits. Spread/gather/counter config *shape* is
  * validated separately in `validation.ts`.

@@ -58,7 +58,7 @@ export type {
 export type LiveHiveOverrides = Readonly<Record<string, SessionParams>>;
 
 /**
- * The B operation layer over LiveHiveHost. Topology and explicit session bindings
+ * The LiveHive operation layer over LiveHiveHost. Topology and explicit session bindings
  * live in live.json; LiveHiveHost owns the runtime and Honey lifecycle.
  */
 export class LiveHiveService {

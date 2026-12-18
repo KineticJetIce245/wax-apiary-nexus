@@ -5,7 +5,7 @@ import {
   DispatchConflictError,
   DispatchSessionNotFoundError,
   DispatchValidationError,
-} from '../src/b/dispatch-service.js';
+} from '../src/live-hive/dispatch-service.js';
 import { toHttpError } from '../src/control/http-errors.js';
 import { ForagerExecutionError } from '../src/session/forager.js';
 import { BindingValidationError } from '../src/session/instantiate-foragers.js';

@@ -4,10 +4,10 @@ import test from 'node:test';
 import {
   fromCompositionDefinition,
   toCompositionDefinition,
-} from '../src/b/live-hive-codec.js';
-import type { LiveHive } from '../src/b/types.js';
-import { BObjectValidationError, parseLiveHive } from '../src/b/validation.js';
-import { spreadLiveHive } from './support/b-object-fixtures.js';
+} from '../src/live-hive/live-hive-codec.js';
+import type { LiveHive } from '../src/live-hive/types.js';
+import { LiveHiveValidationError, parseLiveHive } from '../src/live-hive/validation.js';
+import { spreadLiveHive } from './support/live-hive-fixtures.js';
 
 const SIGNAL = { path: 'secrete', equals: true };
 
@@ -26,7 +26,7 @@ function validationError(live: LiveHive): string {
   try {
     parseLiveHive(live);
   } catch (error) {
-    assert.ok(error instanceof BObjectValidationError);
+    assert.ok(error instanceof LiveHiveValidationError);
     return error.issues.join('\n');
   }
   assert.fail('expected the live object to be rejected');

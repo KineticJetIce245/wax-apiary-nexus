@@ -15,7 +15,7 @@ import {
   requirePayload,
 } from './validation.js';
 
-/** Route dispatch for the B surface plus health, guards and sessions. */
+/** Route dispatch for the LiveHive routes plus health, guards and sessions. */
 export class ControlRoutes {
   constructor(private readonly context: ControlServerContext) {}
 

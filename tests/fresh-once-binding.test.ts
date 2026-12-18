@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { promoteFreshOnceBinding } from '../src/b/fresh-once-binding.js';
-import { LiveHiveRepository } from '../src/b/live-hive-repository.js';
-import { LiveHiveServiceError } from '../src/b/live-hive-service-errors.js';
-import type { LiveHive } from '../src/b/types.js';
+import { promoteFreshOnceBinding } from '../src/live-hive/fresh-once-binding.js';
+import { LiveHiveRepository } from '../src/live-hive/live-hive-repository.js';
+import { LiveHiveServiceError } from '../src/live-hive/live-hive-service-errors.js';
+import type { LiveHive } from '../src/live-hive/types.js';
 
 function makeLive(overrides: Partial<LiveHive> = {}): LiveHive {
   return {

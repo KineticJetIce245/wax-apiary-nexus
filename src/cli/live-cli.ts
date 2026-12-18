@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import type { LiveHive, SessionParams } from '../b/types.js';
+import type { LiveHive, SessionParams } from '../live-hive/types.js';
 import { LiveHiveClient } from '../control/live-client.js';
 import type { Project } from '../project/kernel.js';
 import { CliUsageError } from './cli-shared.js';

@@ -65,18 +65,18 @@
       "nesting": 1,
       "parameters": 0
     },
-    "src/b/live-hive-repository.ts::class LiveHiveRepository": {
+    "src/live-hive/live-hive-repository.ts::class LiveHiveRepository": {
       "bodyLines": 171,
       "publicMethods": 16,
       "constructorDependencies": 2
     },
-    "src/b/schedule-validation.ts::function parseScheduleItem": {
+    "src/live-hive/schedule-validation.ts::function parseScheduleItem": {
       "lines": 38,
       "cyclomatic": 12,
       "nesting": 2,
       "parameters": 5
     },
-    "src/b/validation.ts::function parseHiveGraph": {
+    "src/live-hive/validation.ts::function parseHiveGraph": {
       "lines": 50,
       "cyclomatic": 14,
       "nesting": 2,

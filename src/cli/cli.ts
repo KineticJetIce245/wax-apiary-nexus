@@ -14,9 +14,9 @@ import { CliUsageError } from './cli-shared.js';
 export { CliUsageError };
 
 /**
- * The B-core command surface shares one dependency bag: the control commands
+ * The LiveHive command surface shares one dependency bag: the control commands
  * need env/stdout/stderr/fetch, and waxd additionally needs the adapter factory
- * and an abort signal. A-only seams were removed with their commands.
+ * and an abort signal. Seams for the removed commands were removed with them.
  */
 export type CliDependencies = WaxdDependencies & ControlCliDependencies;
 
@@ -26,7 +26,7 @@ const USAGE =
   'wax queue were removed)';
 
 /**
- * Dispatches the supported B-core commands.
+ * Dispatches the supported CLI commands.
  *
  * A removed command is a usage error: it never reaches an adapter, the runtime
  * or a daemon, and it exits 2 like every other malformed invocation.

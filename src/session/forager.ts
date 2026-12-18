@@ -31,7 +31,7 @@ export interface WorkspaceForagerOptions {
   readonly conversation?: Conversation;
   /**
    * Creates one conversation per activation. Mutually exclusive with
-   * `conversation`; B-layer `always_fresh` uses this mode.
+   * `conversation`; LiveHive `always_fresh` uses this mode.
    */
   readonly freshConversation?: () => Promise<Conversation>;
   /**

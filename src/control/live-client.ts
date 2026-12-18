@@ -1,4 +1,4 @@
-import type { HiveTemplate, LiveHive, SessionParams } from '../b/types.js';
+import type { HiveTemplate, LiveHive, SessionParams } from '../live-hive/types.js';
 import type { Project } from '../project/kernel.js';
 import type { Value } from '../runtime/index.js';
 import { ControlClientError, ControlClient } from './client.js';
@@ -9,7 +9,7 @@ export interface LiveOperationResult {
 }
 
 /**
- * Typed B operation client. It extends the established loopback-only,
+ * Typed LiveHive operation client. It extends the established loopback-only,
  * single-attempt control client; the token never enters a URL or error text.
  */
 export class LiveHiveClient extends ControlClient {

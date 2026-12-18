@@ -5,17 +5,17 @@ import {
   fromCompositionDefinition,
   toCompositionDefinition,
   toGraphBindings,
-} from '../src/b/live-hive-codec.js';
-import type { LiveHive } from '../src/b/types.js';
+} from '../src/live-hive/live-hive-codec.js';
+import type { LiveHive } from '../src/live-hive/types.js';
 import {
-  BObjectValidationError,
+  LiveHiveValidationError,
   parseLiveHive,
-} from '../src/b/validation.js';
+} from '../src/live-hive/validation.js';
 import {
   conditionLiveHive,
   spreadLiveHive,
   simpleLiveHive,
-} from './support/b-object-fixtures.js';
+} from './support/live-hive-fixtures.js';
 
 function withBeeConfig(
   live: LiveHive,
@@ -35,7 +35,7 @@ function validationError(live: LiveHive): string {
   try {
     parseLiveHive(live);
   } catch (error) {
-    assert.ok(error instanceof BObjectValidationError);
+    assert.ok(error instanceof LiveHiveValidationError);
     return error.issues.join('\n');
   }
   assert.fail('expected the live object to be rejected');
@@ -465,7 +465,7 @@ test('a condition beeline without a true/false outcome is a validation error', (
     },
   };
   assert.match(validationError(broken), /expected exactly one 'true'/);
-  assert.throws(() => toCompositionDefinition(broken), BObjectValidationError);
+  assert.throws(() => toCompositionDefinition(broken), LiveHiveValidationError);
 });
 
 test('a spread target cannot be smuggled through a beeline', () => {
@@ -482,7 +482,7 @@ test('a spread target cannot be smuggled through a beeline', () => {
     },
   };
   assert.match(validationError(broken), /has no outgoing beeline/);
-  assert.throws(() => toCompositionDefinition(broken), BObjectValidationError);
+  assert.throws(() => toCompositionDefinition(broken), LiveHiveValidationError);
 });
 
 test('graphRevision changes with spread targets and gather counts', () => {
@@ -522,7 +522,7 @@ test('toGraphBindings includes only forager bindings', () => {
   });
 });
 
-test('B schedules map to and from composition triggers', () => {
+test('LiveHive schedules map to and from composition triggers', () => {
   const live: LiveHive = {
     ...simpleLiveHive(),
     schedules: [

@@ -4,14 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { HiveTemplateStore } from '../src/b/hive-template.js';
-import { LiveHiveService, LiveHiveServiceError } from '../src/b/live-hive-service.js';
-import type { LiveHive } from '../src/b/types.js';
+import { HiveTemplateStore } from '../src/live-hive/hive-template.js';
+import { LiveHiveService, LiveHiveServiceError } from '../src/live-hive/live-hive-service.js';
+import type { LiveHive } from '../src/live-hive/types.js';
 import { runLiveCli } from '../src/cli/live-cli.js';
 import { runAnswerCli, runTriggerCli } from '../src/cli/trigger-cli.js';
 import type { ControlServer } from '../src/control/server.js';
 import { LiveHiveHost } from '../src/daemon/graph-host.js';
-import { simpleTemplate } from './support/b-object-fixtures.js';
+import { simpleTemplate } from './support/live-hive-fixtures.js';
 import {
   makeEnvWithAdapter as makeControlEnvWithAdapter,
   startServer,

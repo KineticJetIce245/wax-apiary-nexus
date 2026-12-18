@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { toCompositionDefinition } from '../src/b/live-hive-codec.js';
-import type { Bee, LiveHive } from '../src/b/types.js';
+import { toCompositionDefinition } from '../src/live-hive/live-hive-codec.js';
+import type { Bee, LiveHive } from '../src/live-hive/types.js';
 import {
   parseComposition,
   PheromoneRuntime,

@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import test from 'node:test';
 
-import type { LiveHive } from '../src/b/types.js';
+import type { LiveHive } from '../src/live-hive/types.js';
 import { HoneyStore } from '../src/storage/honey.js';
 import { getJson, postJson, waitForRest } from './support/control-server-http.js';
 import { makeEnv, startServer } from './support/control-server-fixtures.js';

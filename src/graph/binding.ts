@@ -237,7 +237,7 @@ function validateSessionBinding(
     return;
   }
 
-  // B-core v1 forbids two foragers sharing one session: the same native
+  // LiveHive forbids two foragers sharing one session: the same native
   // conversation cannot safely run two executions at once.
   if (boundSessions.has(sessionId)) {
     issues.push({

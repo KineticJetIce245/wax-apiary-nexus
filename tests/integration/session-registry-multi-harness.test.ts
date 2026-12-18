@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import type { Project } from '../../src/project/kernel.js';
-import { DispatchService } from '../../src/b/dispatch-service.js';
+import { DispatchService } from '../../src/live-hive/dispatch-service.js';
 import { createDefaultAdapter } from '../../src/cli/cli-shared.js';
 import { LiveHiveHost } from '../../src/daemon/graph-host.js';
 import { AdapterPool } from '../../src/session/adapter-pool.js';

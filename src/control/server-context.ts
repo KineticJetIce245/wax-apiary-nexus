@@ -8,7 +8,7 @@ import type { SessionRegistry, SweepSessionsReport } from '../session/session-re
 import { expandHomePath } from '../storage/conversation-store.js';
 import { HoneyStore } from '../storage/honey.js';
 import type { SweepReport } from '../graph/registry.js';
-import type { LiveHiveService } from '../b/live-hive-service.js';
+import type { LiveHiveService } from '../live-hive/live-hive-service.js';
 import { DEFAULT_GUARD_TIMEOUT_MS, GuardBroker } from './guard-broker.js';
 import {
   DEFAULT_DAEMON_DIR,

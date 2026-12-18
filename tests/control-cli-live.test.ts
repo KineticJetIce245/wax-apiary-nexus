@@ -8,9 +8,9 @@ import { runDispatchCli } from '../src/cli/dispatch-cli.js';
 import { runLiveCli } from '../src/cli/live-cli.js';
 import { runTemplateCli } from '../src/cli/template-cli.js';
 import { runAnswerCli, runTriggerCli } from '../src/cli/trigger-cli.js';
-import type { LiveHive } from '../src/b/types.js';
+import type { LiveHive } from '../src/live-hive/types.js';
 import { startServer, makeEnv } from './support/control-server-fixtures.js';
-import { simpleLiveHive, simpleTemplate } from './support/b-object-fixtures.js';
+import { simpleLiveHive, simpleTemplate } from './support/live-hive-fixtures.js';
 
 function writer(): { lines: string[]; write: (line: string) => void } {
   const lines: string[] = [];

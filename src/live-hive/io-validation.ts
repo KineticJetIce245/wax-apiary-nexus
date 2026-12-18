@@ -6,7 +6,7 @@ import type { Bee } from './types.js';
 /**
  * Structural validation of the Bee-level `reads`/`writes`/`fallback`/`filter`
  * fields. Dot-path semantics are checked here so `toCompositionDefinition`
- * cannot fail later on a field shape the B document already accepted.
+ * cannot fail later on a field shape the LiveHive document already accepted.
  */
 export function parseBeeIo(
   input: Record<string, unknown>,

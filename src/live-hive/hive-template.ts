@@ -2,7 +2,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { atomicWriteJson } from '../storage/atomic-write.js';
-import { BObjectValidationError, parseHiveTemplate } from './validation.js';
+import { LiveHiveValidationError, parseHiveTemplate } from './validation.js';
 import type { HiveTemplate } from './types.js';
 
 export type { HiveTemplate, SessionParams } from './types.js';
@@ -52,13 +52,13 @@ export class HiveTemplateStore {
     try {
       const template = parseHiveTemplate(parsed);
       if (template.templateId !== templateId) {
-        throw new BObjectValidationError([
+        throw new LiveHiveValidationError([
           `template.templateId: expected '${templateId}'`,
         ]);
       }
       return template;
     } catch (error) {
-      if (error instanceof BObjectValidationError) {
+      if (error instanceof LiveHiveValidationError) {
         throw new HiveTemplateStoreError(path, `hive template is invalid: ${path}`, {
           cause: error,
         });

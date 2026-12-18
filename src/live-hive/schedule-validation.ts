@@ -3,7 +3,7 @@ import type { Bee, Schedule } from './types.js';
 const ISO_INSTANT_PATTERN =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 
-/** Validate the optional B `schedules` array; missing means no scheduler. */
+/** Validate the optional LiveHive `schedules` array; missing means no scheduler. */
 export function parseSchedules(
   input: unknown,
   bees: Readonly<Record<string, Bee>>,

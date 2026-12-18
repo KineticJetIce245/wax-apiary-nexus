@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 
 import { atomicWriteJson } from '../storage/atomic-write.js';
-import { BObjectValidationError, parseLiveHive } from './validation.js';
+import { LiveHiveValidationError, parseLiveHive } from './validation.js';
 import type { BeeBinding, LiveHive } from './types.js';
 
 export type { Bee, BeeBinding, Beeline, LiveHive, SessionMode } from './types.js';
@@ -55,7 +55,7 @@ export class LiveHiveStore {
     try {
       return parseLiveHive(parsed);
     } catch (error) {
-      if (error instanceof BObjectValidationError) {
+      if (error instanceof LiveHiveValidationError) {
         throw new LiveHiveStoreError(this.path, `live hive is invalid: ${this.path}`, {
           cause: error,
         });

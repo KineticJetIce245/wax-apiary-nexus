@@ -32,7 +32,7 @@ export interface LiveHiveInspectResult {
   readonly catalog?: LiveHiveCatalogEntry;
 }
 
-/** Read-only list/output view shared by the B service and HTTP routes. */
+/** Read-only list/output view shared by LiveHiveService and HTTP routes. */
 export class LiveHiveReadService {
   constructor(
     private readonly liveHiveHost: LiveHiveHost,

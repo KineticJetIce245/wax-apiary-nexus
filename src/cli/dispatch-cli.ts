@@ -1,5 +1,5 @@
-import type { SessionParams } from '../b/types.js';
-import type { DispatchOptions } from '../b/dispatch-service.js';
+import type { SessionParams } from '../live-hive/types.js';
+import type { DispatchOptions } from '../live-hive/dispatch-service.js';
 import type { Value } from '../runtime/index.js';
 import { CliUsageError } from './cli-shared.js';
 import {

@@ -57,7 +57,7 @@ export interface ControlServerOptions {
   readonly livesRoot?: string;
   /** Directory of `<templateId>.json` templates; defaults under stateRoot. */
   readonly templatesRoot?: string;
-  /** Project used by B live operations that create fresh sessions. */
+  /** Project used by LiveHive operations that create fresh sessions. */
   readonly liveProject?: Project;
   readonly now?: () => number;
   /**

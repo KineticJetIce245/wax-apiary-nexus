@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import type { LiveHive } from '../src/b/types.js';
+import type { LiveHive } from '../src/live-hive/types.js';
 import {
-  BObjectValidationError,
+  LiveHiveValidationError,
   parseLiveHive,
-} from '../src/b/validation.js';
+} from '../src/live-hive/validation.js';
 import {
   conditionLiveHive,
   simpleLiveHive,
   spreadLiveHive,
-} from './support/b-object-fixtures.js';
+} from './support/live-hive-fixtures.js';
 
 function counterLiveHive(): LiveHive {
   return {
@@ -46,7 +46,7 @@ function issuesOf(input: unknown): string[] {
   try {
     parseLiveHive(input);
   } catch (error) {
-    assert.ok(error instanceof BObjectValidationError);
+    assert.ok(error instanceof LiveHiveValidationError);
     return [...error.issues];
   }
   assert.fail('expected the live object to be rejected');

@@ -7,16 +7,16 @@ import test, { type TestContext } from 'node:test';
 import {
   LiveHiveHost,
 } from '../src/daemon/graph-host.js';
-import { HiveTemplateStore } from '../src/b/hive-template.js';
-import { LiveHiveStore } from '../src/b/live-hive.js';
-import { LiveHiveService, LiveHiveServiceError } from '../src/b/live-hive-service.js';
-import type { LiveHive } from '../src/b/types.js';
+import { HiveTemplateStore } from '../src/live-hive/hive-template.js';
+import { LiveHiveStore } from '../src/live-hive/live-hive.js';
+import { LiveHiveService, LiveHiveServiceError } from '../src/live-hive/live-hive-service.js';
+import type { LiveHive } from '../src/live-hive/types.js';
 import type { Project } from '../src/project/kernel.js';
 import { SessionRegistry } from '../src/session/session-registry.js';
 import { Workspace } from '../src/session/workspace.js';
 import { HoneyStore } from '../src/storage/honey.js';
 import { FakeAdapter } from './support/fake-adapter.js';
-import { simpleLiveHive, simpleTemplate } from './support/b-object-fixtures.js';
+import { simpleLiveHive, simpleTemplate } from './support/live-hive-fixtures.js';
 
 /**
  * Trigger a fixture live and wait for its field to settle. Delivery returns no

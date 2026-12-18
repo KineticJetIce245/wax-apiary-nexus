@@ -4,13 +4,13 @@ import test from 'node:test';
 import {
   fromCompositionDefinition,
   toCompositionDefinition,
-} from '../src/b/live-hive-codec.js';
-import type { Bee, LiveHive } from '../src/b/types.js';
+} from '../src/live-hive/live-hive-codec.js';
+import type { Bee, LiveHive } from '../src/live-hive/types.js';
 import {
-  BObjectValidationError,
+  LiveHiveValidationError,
   parseLiveHive,
-} from '../src/b/validation.js';
-import { simpleLiveHive } from './support/b-object-fixtures.js';
+} from '../src/live-hive/validation.js';
+import { simpleLiveHive } from './support/live-hive-fixtures.js';
 
 function liveWithDraft(patch: Partial<Bee>): LiveHive {
   const live = simpleLiveHive();
@@ -27,7 +27,7 @@ function issuesOf(live: Record<string, unknown>): string[] {
   try {
     parseLiveHive(live);
   } catch (error) {
-    assert.ok(error instanceof BObjectValidationError);
+    assert.ok(error instanceof LiveHiveValidationError);
     return [...error.issues];
   }
   assert.fail('expected the live object to be rejected');

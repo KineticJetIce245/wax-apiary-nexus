@@ -1,4 +1,4 @@
-import type { HiveTemplate, LiveHive } from '../../src/b/types.js';
+import type { HiveTemplate, LiveHive } from '../../src/live-hive/types.js';
 
 export function simpleLiveHive(): LiveHive {
   return {

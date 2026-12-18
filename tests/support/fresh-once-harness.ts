@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 
-import { LiveHiveService } from '../../src/b/live-hive-service.js';
-import type { LiveHive } from '../../src/b/types.js';
+import { LiveHiveService } from '../../src/live-hive/live-hive-service.js';
+import type { LiveHive } from '../../src/live-hive/types.js';
 import { LiveHiveHost } from '../../src/daemon/graph-host.js';
 import type { Project } from '../../src/project/kernel.js';
 import { SessionRegistry } from '../../src/session/session-registry.js';

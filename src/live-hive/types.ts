@@ -1,4 +1,4 @@
-/** B object layer: bees, beelines and the two persisted documents. */
+/** LiveHive model: bees, beelines and the two persisted documents. */
 
 import type { FilterConfig, JsonValue } from '../runtime/index.js';
 
@@ -62,7 +62,7 @@ export interface Beeline {
 
 /**
  * One time configuration; it is not an execution identity. A scheduled wake
- * may target any Bee and uses the existing empty text input because the B
+ * may target any Bee and uses the existing empty text input because a LiveHive
  * schedule has no input field.
  */
 export interface Schedule {

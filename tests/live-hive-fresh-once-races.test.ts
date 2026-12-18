@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
 
-import type { LiveHive } from '../src/b/types.js';
+import type { LiveHive } from '../src/live-hive/types.js';
 import {
   ControlledAdapter,
   delay,

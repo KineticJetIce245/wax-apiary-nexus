@@ -10,17 +10,17 @@ import {
   LiveHiveStore,
   LiveHiveStoreError,
   unbindBee,
-} from '../src/b/live-hive.js';
+} from '../src/live-hive/live-hive.js';
 import {
   HiveTemplateStore,
   HiveTemplateStoreError,
-} from '../src/b/hive-template.js';
-import type { LiveHive } from '../src/b/types.js';
-import { parseHiveTemplate, parseLiveHive } from '../src/b/validation.js';
-import { simpleLiveHive, simpleTemplate } from './support/b-object-fixtures.js';
+} from '../src/live-hive/hive-template.js';
+import type { LiveHive } from '../src/live-hive/types.js';
+import { parseHiveTemplate, parseLiveHive } from '../src/live-hive/validation.js';
+import { simpleLiveHive, simpleTemplate } from './support/live-hive-fixtures.js';
 
 function tempDir(): string {
-  return mkdtempSync(join(tmpdir(), 'wax-b-objects-'));
+  return mkdtempSync(join(tmpdir(), 'wax-live-hive-objects-'));
 }
 
 test('live.json round-trips beeId/beelineId keys, bindings and outgoing', () => {

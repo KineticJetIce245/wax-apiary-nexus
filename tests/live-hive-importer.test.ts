@@ -4,7 +4,7 @@ import test from 'node:test';
 import {
   fromCompositionDefinition,
   toCompositionDefinition,
-} from '../src/b/live-hive-codec.js';
+} from '../src/live-hive/live-hive-codec.js';
 import type { GraphBindings } from '../src/graph/binding.js';
 import { parseComposition } from '../src/runtime/index.js';
 

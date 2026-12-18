@@ -8,16 +8,16 @@ import {
   parseNewLiveBody,
   parseTemplateBody,
   parseTriggerLiveBody,
-} from './b-validation.js';
-import type { LiveHiveService } from '../b/live-hive-service.js';
-import { toPublicStatus } from '../b/public-status.js';
+} from './live-validation.js';
+import type { LiveHiveService } from '../live-hive/live-hive-service.js';
+import { toPublicStatus } from '../live-hive/public-status.js';
 import { LiveHiveHostLoadError } from '../daemon/graph-host.js';
 import { HoneyIncompatibleError } from '../runtime/index.js';
 import type { ControlServerContext } from './server-context.js';
 import type { Route } from './server-types.js';
 import { HttpError, RouteReply } from './server-types.js';
 
-/** B operation routes; separate from the current control route table. */
+/** LiveHive operation routes; separate from the current control route table. */
 export async function dispatchLiveRoute(
   context: ControlServerContext,
   route: Route,

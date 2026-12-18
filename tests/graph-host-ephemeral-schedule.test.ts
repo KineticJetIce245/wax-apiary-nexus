@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { DispatchService } from '../src/b/dispatch-service.js';
+import { DispatchService } from '../src/live-hive/dispatch-service.js';
 import { LiveHiveHost } from '../src/daemon/graph-host.js';
 import type { LiveHiveStatus, LoadGraphOptions } from '../src/daemon/graph-host.js';
 import type { SchedulerTimers } from '../src/daemon/scheduler.js';

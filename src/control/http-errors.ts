@@ -2,8 +2,8 @@ import {
   DispatchConflictError,
   DispatchSessionNotFoundError,
   DispatchValidationError,
-} from '../b/dispatch-service.js';
-import { LiveHiveServiceError } from '../b/live-hive-service-errors.js';
+} from '../live-hive/dispatch-service.js';
+import { LiveHiveServiceError } from '../live-hive/live-hive-service-errors.js';
 import {
   LiveHiveHostAnswerError,
   LiveHiveHostDisposedError,

@@ -3,8 +3,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { fromCompositionDefinition } from '../../src/b/live-hive-codec.js';
-import type { LiveHive } from '../../src/b/types.js';
+import { fromCompositionDefinition } from '../../src/live-hive/live-hive-codec.js';
+import type { LiveHive } from '../../src/live-hive/types.js';
 import { runWaxdCli, type WaxdStartedInfo } from '../../src/cli/waxd-cli.js';
 import { parseComposition } from '../../src/runtime/index.js';
 

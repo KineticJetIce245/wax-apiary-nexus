@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import type { LiveHive } from '../src/b/types.js';
+import type { LiveHive } from '../src/live-hive/types.js';
 import { DEFAULT_QUEUE_MAX } from '../src/runtime/definition-constants.js';
 import { getJson, postJson, waitForRest } from './support/control-server-http.js';
 import {
@@ -12,7 +12,7 @@ import {
   startServer,
   type TestEnv,
 } from './support/control-server-fixtures.js';
-import { simpleLiveHive, simpleTemplate } from './support/b-object-fixtures.js';
+import { simpleLiveHive, simpleTemplate } from './support/live-hive-fixtures.js';
 
 async function boundLive(env: TestEnv): Promise<LiveHive> {
   const live = simpleLiveHive();
@@ -60,7 +60,7 @@ async function triggerAndAssertRest(
   assert.equal(removedRunRoute.status, 404);
 }
 
-test('B routes create, trigger, save, inspect, unload and load a live hive', async (t) => {
+test('LiveHive routes create, trigger, save, inspect, unload and load a live hive', async (t) => {
   const env = makeEnv({ output: 'b-route-output' });
   const running = await startServer(env, { liveProject: env.project });
   t.after(async () => {
@@ -243,7 +243,7 @@ async function waitForBee(
   }
 }
 
-test('B answer binds a user hover', async (t) => {
+test('LiveHive answer binds a user hover', async (t) => {
   const env = makeEnv();
   const running = await startServer(env, { liveProject: env.project });
   t.after(async () => {
@@ -370,7 +370,7 @@ async function assertAnswerRefused(
   assert.equal(refused.body?.['policy'], 'reject');
 }
 
-test('B answer refuses a full downstream receptor without consuming the hover', async (t) => {
+test('LiveHive answer refuses a full downstream receptor without consuming the hover', async (t) => {
   const env = makeEnv();
   const running = await startServer(env, { liveProject: env.project });
   t.after(async () => {
@@ -470,7 +470,7 @@ test('dispatch route accepts a temporary session and rejects bad bodies', async 
   assert.equal(bad.body?.['ok'], false);
 });
 
-test('B routes reject bad bodies and unknown live ids with stable errors', async (t) => {
+test('LiveHive routes reject bad bodies and unknown live ids with stable errors', async (t) => {
   const env = makeEnv();
   const running = await startServer(env, { liveProject: env.project });
   t.after(async () => {

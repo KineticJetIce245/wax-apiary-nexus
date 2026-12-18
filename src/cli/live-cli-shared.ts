@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 
-import type { HiveTemplate } from '../b/types.js';
+import type { HiveTemplate } from '../live-hive/types.js';
 import type { Value } from '../runtime/index.js';
 import {
   ControlClientError,

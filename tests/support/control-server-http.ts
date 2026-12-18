@@ -4,8 +4,8 @@ import { createServer as createNetServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import type { ControlServerInfo } from '../../src/control/server.js';
-import { fromCompositionDefinition } from '../../src/b/live-hive-codec.js';
-import type { LiveHive } from '../../src/b/types.js';
+import { fromCompositionDefinition } from '../../src/live-hive/live-hive-codec.js';
+import type { LiveHive } from '../../src/live-hive/types.js';
 import type { GraphBindings } from '../../src/graph/binding.js';
 import { parseComposition, type Value } from '../../src/runtime/index.js';
 
@@ -58,7 +58,7 @@ export async function postJson(
   return readResponse(response);
 }
 
-/** Convert a legacy composition + bindings fixture into a B live. */
+/** Convert a legacy composition + bindings fixture into a LiveHive. */
 export function liveFrom(
   definition: Record<string, unknown>,
   bindings: Record<string, unknown>,
@@ -246,7 +246,7 @@ function inputOf(value: unknown): string | Value {
   if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
     return value as Value;
   }
-  throw new Error('B trigger/answer fixture input must be a string or JSON object');
+  throw new Error('LiveHive trigger/answer fixture input must be a string or JSON object');
 }
 
 export type AutoGuardDecision = 'allow_once' | 'reject_once' | 'cancelled';

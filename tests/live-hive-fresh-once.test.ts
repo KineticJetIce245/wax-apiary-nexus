@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import type { LiveHive } from '../src/b/types.js';
+import type { LiveHive } from '../src/live-hive/types.js';
 import type { Project } from '../src/project/kernel.js';
 import { BindingValidationError } from '../src/session/instantiate-foragers.js';
 import { FakeAdapter } from './support/fake-adapter.js';

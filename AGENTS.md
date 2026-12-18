@@ -133,7 +133,7 @@ There is exactly one current architecture name: **Hive Coordination Fabric**
 (short form **Coordination Fabric**). When historical contrast is needed, call
 the earlier design the **legacy single-composition runtime**. Do not use
 layer-letter names for the architecture in active prose; source directory
-names such as `src/b/` are factual file references only. Do not add a new
+names such as `src/live-hive/` are factual file references only. Do not add a new
 architecture name or version codename without owner approval.
 
 The canonical repository documents are `README.md` (short overview),

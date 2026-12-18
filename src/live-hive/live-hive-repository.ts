@@ -5,7 +5,7 @@ import { expandHomePath } from '../storage/conversation-store.js';
 import { HiveTemplateStore } from './hive-template.js';
 import { LiveHiveStore } from './live-hive.js';
 import type { HiveTemplate, LiveHive } from './types.js';
-import { BObjectValidationError, parseHiveTemplate, parseLiveHive } from './validation.js';
+import { LiveHiveValidationError, parseHiveTemplate, parseLiveHive } from './validation.js';
 import { LiveHiveServiceError } from './live-hive-service-errors.js';
 
 const MAX_LIVE_ID_LENGTH = 128;
@@ -67,7 +67,7 @@ export class LiveHiveRepository {
     try {
       return parseLiveHive(value);
     } catch (error) {
-      if (error instanceof BObjectValidationError) {
+      if (error instanceof LiveHiveValidationError) {
         throw new LiveHiveServiceError('invalid', 'invalid live hive', { cause: error });
       }
       throw error;
@@ -78,7 +78,7 @@ export class LiveHiveRepository {
     try {
       return parseHiveTemplate(value);
     } catch (error) {
-      if (error instanceof BObjectValidationError) {
+      if (error instanceof LiveHiveValidationError) {
         throw new LiveHiveServiceError('invalid', 'invalid hive template', { cause: error });
       }
       throw error;

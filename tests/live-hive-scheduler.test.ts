@@ -6,8 +6,8 @@ import test, { type TestContext } from 'node:test';
 
 import { LiveHiveHost } from '../src/daemon/graph-host.js';
 import type { SchedulerTimers } from '../src/daemon/scheduler.js';
-import { LiveHiveService } from '../src/b/live-hive-service.js';
-import type { LiveHive } from '../src/b/types.js';
+import { LiveHiveService } from '../src/live-hive/live-hive-service.js';
+import type { LiveHive } from '../src/live-hive/types.js';
 import type { Project } from '../src/project/kernel.js';
 import { SessionRegistry } from '../src/session/session-registry.js';
 import { Workspace } from '../src/session/workspace.js';
@@ -71,7 +71,7 @@ async function waitFor(predicate: () => boolean, timeoutMs = 2_000): Promise<voi
     }
     await new Promise<void>((resolve) => setTimeout(resolve, 5));
   }
-  throw new Error('timed out waiting for B scheduler trigger');
+  throw new Error('timed out waiting for LiveHive scheduler trigger');
 }
 
 function liveWith(schedules: LiveHive['schedules']): LiveHive {
@@ -128,7 +128,7 @@ async function setupScheduler(
   return { adapter, host, service, timers };
 }
 
-test('B at schedule wakes once on the fake clock', async (t) => {
+test('LiveHive at schedule wakes once on the fake clock', async (t) => {
   const { adapter, service, timers } = await setupScheduler(t);
   await service.new(
     liveWith([
@@ -145,7 +145,7 @@ test('B at schedule wakes once on the fake clock', async (t) => {
   assert.match(adapter.prompts[0] ?? '', /tick/);
 });
 
-test('B schedule targets a control bee with the empty placeholder input', async (t) => {
+test('LiveHive schedule targets a control bee with the empty placeholder input', async (t) => {
   const { adapter, service, timers } = await setupScheduler(t);
   await service.new({
     schemaVersion: 1,
@@ -179,7 +179,7 @@ test('B schedule targets a control bee with the empty placeholder input', async 
   assert.match(adapter.prompts[0] ?? '', /routed/);
 });
 
-test('B every schedule failure is not replayed within one occurrence', async (t) => {
+test('LiveHive every schedule failure is not replayed within one occurrence', async (t) => {
   const { adapter, service, timers } = await setupScheduler(t, {
     terminal: 'failed',
     error: 'scheduled failure',
@@ -193,7 +193,7 @@ test('B every schedule failure is not replayed within one occurrence', async (t)
   assert.equal(adapter.prompts.length, 1);
 });
 
-test('B every schedule wakes twice and stops on unload', async (t) => {
+test('LiveHive every schedule wakes twice and stops on unload', async (t) => {
   const { adapter, host, service, timers } = await setupScheduler(t);
   await service.new(
     liveWith([{ scheduleId: 'tick', targetBee: 'only', everyMs: 1_000 }]),

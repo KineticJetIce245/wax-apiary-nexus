@@ -47,7 +47,7 @@ export interface LiveHiveHostOptions {
   /**
    * Whether load restores the existing Honey field. Default true. `false`
    * starts from an empty field even when Honey exists, while the store is
-   * still used for trigger/unload flushes (the ephemeral b-core run).
+   * still used for trigger/unload flushes (the ephemeral live hive run).
    */
   readonly restoreHoney?: boolean;
   /**

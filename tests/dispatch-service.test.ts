@@ -9,7 +9,7 @@ import {
   DispatchService,
   DispatchSessionNotFoundError,
   DispatchValidationError,
-} from '../src/b/dispatch-service.js';
+} from '../src/live-hive/dispatch-service.js';
 import { LiveHiveHost } from '../src/daemon/graph-host.js';
 import type { LiveHiveStatus, LoadGraphOptions } from '../src/daemon/graph-host.js';
 import { LiveHiveCatalog } from '../src/daemon/live-hive-catalog.js';

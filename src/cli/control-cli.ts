@@ -38,7 +38,7 @@ export interface ParseCliTokensOptions {
 }
 
 /**
- * Shared token parser for the B CLI front ends and waxd.
+ * Shared token parser for the LiveHive CLI front ends and waxd.
  *
  * It deliberately mirrors the existing CLI style: `--json` is a boolean,
  * every other `--flag` consumes exactly one value, duplicates are usage

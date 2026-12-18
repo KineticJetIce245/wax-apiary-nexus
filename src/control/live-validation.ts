@@ -1,10 +1,10 @@
 import {
-  BObjectValidationError,
+  LiveHiveValidationError,
   parseHiveTemplate,
   parseLiveHive,
   parseSessionParams,
-} from '../b/validation.js';
-import type { HiveTemplate, LiveHive, SessionParams } from '../b/types.js';
+} from '../live-hive/validation.js';
+import type { HiveTemplate, LiveHive, SessionParams } from '../live-hive/types.js';
 import type { Project } from '../project/kernel.js';
 import { assertValue, type Value } from '../runtime/index.js';
 import { HttpError } from './server-types.js';
@@ -228,7 +228,7 @@ function parseLive(value: unknown): LiveHive {
   try {
     return parseLiveHive(value);
   } catch (error) {
-    if (error instanceof BObjectValidationError) {
+    if (error instanceof LiveHiveValidationError) {
       throw new HttpError(400, 'bad-request', 'invalid live hive');
     }
     throw error;
@@ -239,7 +239,7 @@ function parseTemplate(value: unknown): HiveTemplate {
   try {
     return parseHiveTemplate(value);
   } catch (error) {
-    if (error instanceof BObjectValidationError) {
+    if (error instanceof LiveHiveValidationError) {
       throw new HttpError(400, 'bad-request', 'invalid hive template');
     }
     throw error;
@@ -250,7 +250,7 @@ function parseParams(value: unknown): SessionParams {
   try {
     return parseSessionParams(value, 'sessionParams');
   } catch (error) {
-    if (error instanceof BObjectValidationError) {
+    if (error instanceof LiveHiveValidationError) {
       throw new HttpError(400, 'bad-request', 'invalid sessionParams');
     }
     throw error;

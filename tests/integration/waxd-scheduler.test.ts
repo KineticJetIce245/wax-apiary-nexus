@@ -6,7 +6,7 @@ import test from 'node:test';
 
 import { runWaxdCli, type WaxdStartedInfo } from '../../src/cli/waxd-cli.js';
 import type { Project } from '../../src/project/kernel.js';
-import { fromCompositionDefinition } from '../../src/b/live-hive-codec.js';
+import { fromCompositionDefinition } from '../../src/live-hive/live-hive-codec.js';
 import { parseComposition } from '../../src/runtime/index.js';
 
 const codexExe = process.env.CODEX_EXE;

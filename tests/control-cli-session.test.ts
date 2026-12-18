@@ -10,7 +10,7 @@ import { CliUsageError } from '../src/cli/cli-shared.js';
 import { runSessionCli, type ControlCliDependencies } from '../src/cli/control-cli.js';
 import { runLiveCli } from '../src/cli/live-cli.js';
 import { runTriggerCli } from '../src/cli/trigger-cli.js';
-import { fromCompositionDefinition } from '../src/b/live-hive-codec.js';
+import { fromCompositionDefinition } from '../src/live-hive/live-hive-codec.js';
 import { parseComposition } from '../src/runtime/index.js';
 import {
   parseWaxdArgs,

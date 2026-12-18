@@ -8,7 +8,7 @@ import type { HarnessAdapter } from '../../src/adapters/harness.js';
 import { createDefaultAdapter, type AdapterRequest } from '../../src/cli/cli-shared.js';
 import { runWaxdCli, type WaxdStartedInfo } from '../../src/cli/waxd-cli.js';
 import type { Project } from '../../src/project/kernel.js';
-import { fromCompositionDefinition } from '../../src/b/live-hive-codec.js';
+import { fromCompositionDefinition } from '../../src/live-hive/live-hive-codec.js';
 import type { GraphBindings } from '../../src/graph/binding.js';
 import { parseComposition } from '../../src/runtime/index.js';
 import { waitForRest } from '../support/control-server-http.js';

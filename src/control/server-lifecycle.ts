@@ -5,8 +5,8 @@ import { dirname, join } from 'node:path';
 
 import { DaemonLock } from '../daemon/daemon-lock.js';
 import { LiveHiveHost } from '../daemon/graph-host.js';
-import { HiveTemplateStore } from '../b/hive-template.js';
-import { LiveHiveService } from '../b/live-hive-service.js';
+import { HiveTemplateStore } from '../live-hive/hive-template.js';
+import { LiveHiveService } from '../live-hive/live-hive-service.js';
 import { GuardBroker } from './guard-broker.js';
 import {
   closeServer,

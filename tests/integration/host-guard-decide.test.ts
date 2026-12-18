@@ -9,7 +9,7 @@ import { ControlServer } from '../../src/control/server.js';
 import type { Project } from '../../src/project/kernel.js';
 import { SessionRegistry } from '../../src/session/session-registry.js';
 import { Workspace } from '../../src/session/workspace.js';
-import { fromCompositionDefinition } from '../../src/b/live-hive-codec.js';
+import { fromCompositionDefinition } from '../../src/live-hive/live-hive-codec.js';
 import type { GraphBindings } from '../../src/graph/binding.js';
 import { parseComposition } from '../../src/runtime/index.js';
 import {

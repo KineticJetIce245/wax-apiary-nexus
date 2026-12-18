@@ -360,7 +360,7 @@ function importBinding(
     return 'always_fresh';
   }
   // `always` (and an absent mode) is the historical per-load fresh binding;
-  // an absent sessionMode preserves that in the B layer.
+  // an absent sessionMode preserves that in the LiveHive model.
   return undefined;
 }
 

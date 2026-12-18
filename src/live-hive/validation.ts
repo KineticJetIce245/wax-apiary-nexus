@@ -36,18 +36,18 @@ const BEE_FIELDS = [
   'minIntervalMs',
 ] as const;
 
-/** Structural validation for the two B documents; no semantic graph mapping. */
-export class BObjectValidationError extends Error {
+/** Structural validation for the two LiveHive documents; no semantic graph mapping. */
+export class LiveHiveValidationError extends Error {
   constructor(readonly issues: readonly string[]) {
-    super(`invalid B object:\n${issues.map((issue) => `- ${issue}`).join('\n')}`);
-    this.name = 'BObjectValidationError';
+    super(`invalid LiveHive object:\n${issues.map((issue) => `- ${issue}`).join('\n')}`);
+    this.name = 'LiveHiveValidationError';
   }
 }
 
 export function parseLiveHive(input: unknown): LiveHive {
   const issues: string[] = [];
   if (!isRecord(input)) {
-    throw new BObjectValidationError(['live: expected an object']);
+    throw new LiveHiveValidationError(['live: expected an object']);
   }
   requireSchemaVersion(input, issues, 'live');
   const liveId = requireString(input['liveId'], 'liveId', issues);
@@ -56,7 +56,7 @@ export function parseLiveHive(input: unknown): LiveHive {
   const schedules = parseSchedules(input['schedules'], graph.bees, 'live.schedules', issues);
   const runtime = parseRuntime(input['runtime'], issues);
   if (issues.length > 0) {
-    throw new BObjectValidationError(issues);
+    throw new LiveHiveValidationError(issues);
   }
   return {
     schemaVersion: 1,
@@ -72,14 +72,14 @@ export function parseLiveHive(input: unknown): LiveHive {
 export function parseHiveTemplate(input: unknown): HiveTemplate {
   const issues: string[] = [];
   if (!isRecord(input)) {
-    throw new BObjectValidationError(['template: expected an object']);
+    throw new LiveHiveValidationError(['template: expected an object']);
   }
   requireSchemaVersion(input, issues, 'template');
   const templateId = requireString(input['templateId'], 'templateId', issues);
   const hive = input['hive'];
   if (!isRecord(hive)) {
     issues.push('template.hive: expected an object');
-    throw new BObjectValidationError(issues);
+    throw new LiveHiveValidationError(issues);
   }
   const graph = parseHiveGraph(hive, 'template.hive', issues);
   const defaults = parseDefaults(input['defaults'], graph.bees, issues);
@@ -90,7 +90,7 @@ export function parseHiveTemplate(input: unknown): HiveTemplate {
     issues,
   );
   if (issues.length > 0) {
-    throw new BObjectValidationError(issues);
+    throw new LiveHiveValidationError(issues);
   }
   return {
     schemaVersion: 1,
@@ -109,7 +109,7 @@ export function parseHiveGraph(
   const issues = inheritedIssues ?? [];
   if (!isRecord(input)) {
     issues.push(`${path}: expected an object`);
-    throw new BObjectValidationError(issues);
+    throw new LiveHiveValidationError(issues);
   }
   const rawBees = input['bees'];
   const rawBeelines = input['beelines'];
@@ -120,7 +120,7 @@ export function parseHiveGraph(
     issues.push(`${path}.beelines: expected an object keyed by beelineId`);
   }
   if (!isRecord(rawBees) || !isRecord(rawBeelines)) {
-    throw new BObjectValidationError(issues);
+    throw new LiveHiveValidationError(issues);
   }
   if (Object.keys(rawBees).length === 0) {
     issues.push(`${path}.bees: expected at least one bee`);
@@ -147,7 +147,7 @@ export function parseHiveGraph(
   validateGraphFlow(bees, beelines, path, issues);
 
   if (issues.length > 0 && inheritedIssues === undefined) {
-    throw new BObjectValidationError(issues);
+    throw new LiveHiveValidationError(issues);
   }
   return { bees, beelines };
 }
@@ -155,14 +155,14 @@ export function parseHiveGraph(
 export function parseSessionParams(input: unknown, path: string): SessionParams {
   const issues: string[] = [];
   if (!isRecord(input)) {
-    throw new BObjectValidationError([`${path}: expected an object`]);
+    throw new LiveHiveValidationError([`${path}: expected an object`]);
   }
   assertExactFields(input, ['harness', 'model', 'reasoning'], path, issues);
   const harness = optionalString(input['harness'], `${path}.harness`, issues);
   const model = optionalString(input['model'], `${path}.model`, issues);
   const reasoning = optionalString(input['reasoning'], `${path}.reasoning`, issues);
   if (issues.length > 0) {
-    throw new BObjectValidationError(issues);
+    throw new LiveHiveValidationError(issues);
   }
   return {
     ...(harness === undefined ? {} : { harness }),
@@ -351,7 +351,7 @@ function parseDefaults(
     try {
       defaults[beeId] = parseSessionParams(raw, `template.defaults.${beeId}`);
     } catch (error) {
-      if (error instanceof BObjectValidationError) {
+      if (error instanceof LiveHiveValidationError) {
         issues.push(...error.issues);
       } else {
         throw error;
@@ -376,7 +376,7 @@ function parseConfig(
 }
 
 /**
- * Spread, gather and counter configs are part of the B contract. Validate them
+ * Spread, gather and counter configs are part of the LiveHive contract. Validate them
  * here with the same parsers the runtime uses, so an old
  * `branches`/`required`/`combine` document or a bad counter config fails
  * before it reaches the codec.

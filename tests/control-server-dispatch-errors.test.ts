@@ -167,7 +167,7 @@ test('dispatch missing session choice and blank input map to 400 bad-request', a
 
 test('dispatch fresh without a project maps to 400 bad-request', async (t) => {
   const env = makeEnv();
-  const running = await startServer(env);
+  const running = await startServer(env, { liveProject: undefined });
   t.after(async () => {
     await running.server.stop();
     await env.workspace.stop();

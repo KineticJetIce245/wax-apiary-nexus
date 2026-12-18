@@ -78,23 +78,29 @@ export function makeEnvWithAdapter(
   };
 }
 
+type ServerOverrides = Omit<Partial<ControlServerOptions>, 'liveProject'> & {
+  readonly liveProject?: Project | undefined;
+};
+
 export function makeServer(
   env: TestEnv,
-  overrides: Partial<ControlServerOptions> = {},
+  overrides: ServerOverrides = {},
 ): ControlServer {
+  const { liveProject, ...rest } = overrides;
+  const project = Object.hasOwn(overrides, 'liveProject') ? liveProject : env.project;
   return new ControlServer({
     registry: env.registry,
     stateRoot: env.stateRoot,
     apiary: 'apiary',
     daemonDir: env.daemonDir,
-    liveProject: env.project,
-    ...overrides,
+    ...(project === undefined ? {} : { liveProject: project }),
+    ...rest,
   });
 }
 
 export async function startServer(
   env: TestEnv,
-  overrides: Partial<ControlServerOptions> = {},
+  overrides: ServerOverrides = {},
 ): Promise<RunningServer> {
   const server = makeServer(env, overrides);
   const info = await server.start();

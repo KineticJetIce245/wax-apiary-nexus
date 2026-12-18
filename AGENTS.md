@@ -226,6 +226,50 @@ A phase that has passed verification must be committed before the next phase
 starts. Never begin a new phase on an uncommitted working tree; an uncommitted
 "verified" state has no baseline and cannot be recovered reliably.
 
+### 16. Slice Implementation, Independent Audit, and Staged Verification
+
+Multi-step autonomous repository work follows a written plan stored in local
+docs outside the repository. Split the plan into a few big steps, each with
+several small slices mapped to approved items. Keep unimplemented or undecided
+work in a separate TODO; do not expand scope silently.
+
+- **Lead role.** The lead agent delegates repository changes and does not edit
+  repository code directly. Run one subagent at a time on repository work: no
+  concurrent implementation, audit, or test subagents.
+- **Implementation slices.** An implementation subagent handles exactly one
+  small slice and commits only that slice. It does not run `npm test` or
+  real-agent/integration tests; typecheck, build, and complexity checks may be
+  run only as sanity checks.
+- **Static audit per slice.** After each slice commit, a fresh independent
+  static-audit subagent reviews the diff, tests, and docs against the slice
+  requirements. It is read-only: no edits to code/tests/docs and no tests,
+  builds, typecheck, or complexity runs. Report findings with `file:line`
+  references and an explicit approval or rejection. Send findings back to the
+  implementation subagent and re-audit each fix until approved. Only then may
+  the next small slice start. A big step's test gate may start only after all
+  its slices pass static audit.
+- **Independent test gate.** After a whole big step passes static audit, an
+  independent test-auditor subagent runs the staged gate and makes no code
+  changes. First run **small checks** that do not invoke real agents:
+  typecheck, build, complexity, and `npm test`/unit tests. Any failure stops
+  the gate; route fixes to the implementation subagent and rerun small checks
+  until green. Only then run the **full suite**, including real Codex/DSH
+  integration (serial where required). Full-suite failures also go back for a
+  fix and a rerun.
+- **Cleanup and evidence.** After all tests pass, the test auditor cleans or
+  archives every test-created temporary artifact for that run (run roots plus
+  extra Codex/DSH sessions, caches, and logs) under the applicable
+  non-recursive cleanup/archiving rules. It records exact commands, exit codes,
+  pass/fail/skip totals, log paths, `exists=false` evidence for cleaned run
+  roots, and ACP profile restoration with SHA evidence where applicable, then
+  reports to the lead.
+- **Gate review.** The lead checks the report and repository state before
+  starting the next big step. A gate that has not passed or has not been
+  reviewed blocks progress. If code changes after a gate, affected gates must
+  rerun.
+
+Verification evidence follows Rule 9; the Completion Report still applies.
+
 ## Definition of Done
 
 A milestone is complete only when its stated acceptance criteria are demonstrated with reproducible evidence, including at least one real test (Rule 9) executed in this environment.

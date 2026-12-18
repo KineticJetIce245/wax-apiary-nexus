@@ -12,9 +12,9 @@ import { SessionRegistry } from '../../src/session/session-registry.js';
 import { Workspace } from '../../src/session/workspace.js';
 import {
   autoDecideGuards,
-  bLoad,
-  bUnload,
-  bTrigger,
+  liveLoadFrom,
+  liveUnload,
+  liveTrigger,
   getJson,
   postJson,
   waitForRest,
@@ -120,7 +120,7 @@ test(
     // Two different sessions, one live each: the fan-out is not about sharing
     // a conversation; any two loaded live foragers collide.
     for (const liveId of [liveA, liveB]) {
-      const loaded = await bLoad(info.url, token, {
+      const loaded = await liveLoadFrom(info.url, token, {
         definition: liveDefinition(liveId),
         bindings: { only: { kind: 'fresh', harness: 'dsh' } },
         project,
@@ -134,7 +134,7 @@ test(
     );
     assert.deepEqual([...(liveIds ?? [])].sort(), [liveA, liveB].sort());
 
-    const wakeA = await bTrigger(
+    const wakeA = await liveTrigger(
       info.url,
       token,
       liveA,
@@ -183,13 +183,13 @@ test(
     assert.equal(written, marker, 'the allowed write did not happen');
 
     // The co-loaded idle live still works after the fix; it never interfered.
-    const admissionB = await bTrigger(info.url, token, liveB, 'only', 'Pick a random integer from 100 through 999. Do not use tools. Reply with only the integer.');
+    const admissionB = await liveTrigger(info.url, token, liveB, 'only', 'Pick a random integer from 100 through 999. Do not use tools. Reply with only the integer.');
     assert.equal(admissionB.status, 202, admissionB.text);
     const doneB = await waitForRest(info.url, token, liveB, 180_000);
     assert.equal(doneB.body?.['status']?.['rest'], true);
 
     for (const liveId of [liveA, liveB]) {
-      const unloaded = await bUnload(info.url, token, liveId);
+      const unloaded = await liveUnload(info.url, token, liveId);
       assert.equal(unloaded.status, 200, unloaded.text);
     }
     t.diagnostic(

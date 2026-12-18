@@ -25,7 +25,7 @@ import type { Project } from '../src/project/kernel.js';
 import { SessionRegistry } from '../src/session/session-registry.js';
 import { Workspace } from '../src/session/workspace.js';
 import { FakeAdapter, type FakeAdapterOptions } from './support/fake-adapter.js';
-import { bLoad, bUnload } from './support/control-server-http.js';
+import { liveLoadFrom, liveUnload } from './support/control-server-http.js';
 import {
   FIXED_NOW,
   FakeClock,
@@ -51,7 +51,7 @@ test('listSessions and closeSession round-trip and report bound/busy state', asy
   const definition = foragerDefinition('session-client', `run {{message}} ${PROMPT_MARKER}`);
   const token = readFileSync(daemon.info.tokenPath, 'utf8').trim();
   assert.equal(
-    (await bLoad(daemon.info.url, token, {
+    (await liveLoadFrom(daemon.info.url, token, {
       definition,
       bindings: { only: { kind: 'fresh' } },
       project: daemon.env.project,
@@ -81,7 +81,7 @@ test('listSessions and closeSession round-trip and report bound/busy state', asy
   );
   assert.equal(daemon.env.registry.get(record.sessionId)?.sessionId, record.sessionId);
 
-  assert.equal((await bUnload(daemon.info.url, token, 'session-client')).status, 200);
+  assert.equal((await liveUnload(daemon.info.url, token, 'session-client')).status, 200);
   const unbound = await daemon.client.listSessions();
   assert.equal(unbound.length, 1);
   assert.equal(unbound[0]?.bound, false);

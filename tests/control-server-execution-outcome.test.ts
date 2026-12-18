@@ -12,7 +12,7 @@ import {
   startServer,
   type TestEnv,
 } from './support/control-server-fixtures.js';
-import { bLoad, bTrigger, getJson, waitForRest } from './support/control-server-http.js';
+import { liveLoadFrom, liveTrigger, getJson, waitForRest } from './support/control-server-http.js';
 
 async function waitForApprovalTimeout(env: TestEnv, executionId: string): Promise<void> {
   const deadline = Date.now() + 2_000;
@@ -57,14 +57,14 @@ for (const terminal of TERMINALS) {
       await env.workspace.stop();
     });
 
-    const loaded = await bLoad(running.info.url, running.token, {
+    const loaded = await liveLoadFrom(running.info.url, running.token, {
       definition: foragerDefinition(liveId, `run ${PROMPT_SECRET} {{message}}`),
       bindings: { only: { kind: 'fresh' } },
       project: env.project,
     });
     assert.equal(loaded.status, 200);
 
-    const wake = await bTrigger(running.info.url, running.token, liveId, 'only', PROMPT_SECRET);
+    const wake = await liveTrigger(running.info.url, running.token, liveId, 'only', PROMPT_SECRET);
     assert.equal(wake.status, 202, wake.text);
     assert.equal(wake.body?.['ok'], true);
     assert.equal(Object.hasOwn(wake.body ?? {}, 'runId'), false);
@@ -105,13 +105,13 @@ test('the runtime guard deadline cancels the execution, not the delivery', async
     await running.server.stop();
     await env.workspace.stop();
   });
-  const loaded = await bLoad(running.info.url, running.token, {
+  const loaded = await liveLoadFrom(running.info.url, running.token, {
     definition: foragerDefinition(liveId, `run ${PROMPT_SECRET} {{message}}`),
     bindings: { only: { kind: 'fresh' } },
     project: env.project,
   });
   assert.equal(loaded.status, 200);
-  const wake = await bTrigger(running.info.url, running.token, liveId, 'only', PROMPT_SECRET);
+  const wake = await liveTrigger(running.info.url, running.token, liveId, 'only', PROMPT_SECRET);
   assert.equal(wake.status, 202, wake.text);
   const executionId = await requested;
   const inspection = await getJson(running.info.url, running.token, `/lives/${liveId}/inspect`);
@@ -145,7 +145,7 @@ test('an explicit workspace cancel settles the field without a run error', async
     await env.workspace.stop();
   });
 
-  const loaded = await bLoad(running.info.url, running.token, {
+  const loaded = await liveLoadFrom(running.info.url, running.token, {
     definition: foragerDefinition(liveId, `run ${PROMPT_SECRET} {{message}}`),
     bindings: { only: { kind: 'fresh' } },
     project: env.project,
@@ -160,7 +160,7 @@ test('an explicit workspace cancel settles the field without a run error', async
       }
     });
   });
-  const wake = await bTrigger(running.info.url, running.token, liveId, 'only', PROMPT_SECRET);
+  const wake = await liveTrigger(running.info.url, running.token, liveId, 'only', PROMPT_SECRET);
   assert.equal(wake.status, 202, wake.text);
   const executionId = await requested;
   await env.workspace.cancel(executionId);

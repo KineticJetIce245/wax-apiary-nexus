@@ -9,7 +9,7 @@ import type { Project } from '../../src/project/kernel.js';
 import { SessionRegistry } from '../../src/session/session-registry.js';
 import { Workspace } from '../../src/session/workspace.js';
 import { FakeAdapter } from './fake-adapter.js';
-import { bLoad, waitForRest } from './control-server-http.js';
+import { liveLoadFrom, waitForRest } from './control-server-http.js';
 
 /** Rounds are configurable for a longer soak; 50 is the M12a acceptance floor. */
 export const STRESS_ROUNDS = readPositiveInteger(
@@ -206,7 +206,7 @@ export async function load(
   liveId: string,
   harness?: string,
 ): Promise<void> {
-  const loaded = await bLoad(running.url, running.token, {
+  const loaded = await liveLoadFrom(running.url, running.token, {
     definition: definition(liveId),
     bindings: { only: harness === undefined ? { kind: 'fresh' } : { kind: 'fresh', harness } },
     project: env.project,

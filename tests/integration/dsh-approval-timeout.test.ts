@@ -12,7 +12,7 @@ import {
   Workspace,
   type WorkspaceEvent,
 } from '../../src/session/workspace.js';
-import { bLoad, bTrigger, waitForRest } from '../support/control-server-http.js';
+import { liveLoadFrom, liveTrigger, waitForRest } from '../support/control-server-http.js';
 
 const dshRoot = process.env.DSH_ROOT;
 const builtCli =
@@ -158,7 +158,7 @@ test(
     });
     const info = await server.start();
     const token = readFileSync(info.tokenPath, 'utf8').trim();
-    const loaded = await bLoad(info.url, token, {
+    const loaded = await liveLoadFrom(info.url, token, {
       definition: liveDefinition(liveId),
       bindings: { only: { kind: 'fresh', harness: 'dsh' } },
       project,
@@ -167,7 +167,7 @@ test(
     const marker = `M13B-TIMEOUT-${String(Date.now())}`;
     const fileName = 'm13b-approval-timeout.txt';
     const wakeStartedAt = Date.now();
-    const wake = await bTrigger(
+    const wake = await liveTrigger(
       info.url,
       token,
       liveId,

@@ -10,7 +10,7 @@ import type { Project } from '../src/project/kernel.js';
 import { SessionRegistry } from '../src/session/session-registry.js';
 import { Workspace } from '../src/session/workspace.js';
 import { FakeAdapter } from './support/fake-adapter.js';
-import { bList, bLoad, bUnload } from './support/control-server-http.js';
+import { liveList, liveLoadFrom, liveUnload } from './support/control-server-http.js';
 
 interface TestEnv {
   readonly adapter: FakeAdapter;
@@ -146,21 +146,21 @@ test('GET /lives exposes loaded and unloaded identities from the durable catalog
     await env.workspace.stop();
   });
 
-  const empty = await bList(running.url, running.token);
+  const empty = await liveList(running.url, running.token);
   assert.equal(empty.status, 200);
   assert.deepEqual(empty.body?.['lives'], []);
 
-  const loaded = await bLoad(running.url, running.token, loadBody(env));
+  const loaded = await liveLoadFrom(running.url, running.token, loadBody(env));
   assert.equal(loaded.status, 200);
 
-  const second = await bLoad(running.url, running.token, {
+  const second = await liveLoadFrom(running.url, running.token, {
     definition: definition('second'),
     bindings: { only: { kind: 'fresh' } },
     project: env.project,
   });
   assert.equal(second.status, 200);
 
-  const listResponse = await bList(running.url, running.token);
+  const listResponse = await liveList(running.url, running.token);
   assert.equal(listResponse.status, 200);
   const entries = listResponse.body?.['lives'] as Record<string, unknown>[];
   assert.equal(entries.length, 2);
@@ -174,9 +174,9 @@ test('GET /lives exposes loaded and unloaded identities from the durable catalog
     'status',
   ]);
 
-  const unloaded = await bUnload(running.url, running.token, 'live');
+  const unloaded = await liveUnload(running.url, running.token, 'live');
   assert.equal(unloaded.status, 200);
-  const after = await bList(running.url, running.token);
+  const after = await liveList(running.url, running.token);
   const afterEntries = after.body?.['lives'] as Record<string, unknown>[];
   const afterById = new Map(afterEntries.map((entry) => [entry['liveId'], entry]));
   assert.equal(afterEntries.length, 2);

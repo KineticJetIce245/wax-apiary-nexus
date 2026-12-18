@@ -10,8 +10,8 @@ import { SessionRegistry } from '../src/session/session-registry.js';
 import { Workspace } from '../src/session/workspace.js';
 import { FakeAdapter } from './support/fake-adapter.js';
 import {
-  bLoad,
-  bTrigger,
+  liveLoadFrom,
+  liveTrigger,
   getJson,
   postJson,
   waitForRest,
@@ -100,14 +100,14 @@ test('an internal 500 is logged as errorClass only, never message or body', asyn
   });
   const info = await server.start();
   const token = readFileSync(info.tokenPath, 'utf8').trim();
-  const loaded = await bLoad(info.url, token, {
+  const loaded = await liveLoadFrom(info.url, token, {
     definition: definition('error-log', `run ${promptSecret} {{message}}`),
     bindings: { only: { kind: 'fresh' } },
     project: env.project,
   });
   assert.equal(loaded.status, 200);
 
-  const wakePromise = bTrigger(info.url, token, 'error-log', 'only', promptSecret);
+  const wakePromise = liveTrigger(info.url, token, 'error-log', 'only', promptSecret);
   await waitFor(async () => {
     const guards = await getJson(info.url, token, '/guards');
     return guards.status === 200 && (guards.body?.['guards'] as unknown[]).length === 1;

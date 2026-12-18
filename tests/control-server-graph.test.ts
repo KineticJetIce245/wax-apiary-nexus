@@ -49,13 +49,13 @@ import { writeManifestFixture, writeManifestVariant, untriggerableComposition } 
 import {
   authHeader,
   assertAccepted,
-  bAnswer,
-  bInspect,
-  bList,
-  bLoad,
-  bOutput,
-  bUnload,
-  bTrigger,
+  liveAnswer,
+  liveInspect,
+  liveList,
+  liveLoadFrom,
+  liveOutput,
+  liveUnload,
+  liveTrigger,
   getJson,
   postJson,
   readResponse,
@@ -76,7 +76,7 @@ function publicStatusOf(value: unknown): Record<string, unknown> {
 async function waitForHover(url: string, token: string, liveId: string): Promise<void> {
   const deadline = Date.now() + 2_000;
   for (;;) {
-    const inspected = await bInspect(url, token, liveId);
+    const inspected = await liveInspect(url, token, liveId);
     if (inspected.body?.['status']?.['hovered'] === true) {
       return;
     }
@@ -87,7 +87,7 @@ async function waitForHover(url: string, token: string, liveId: string): Promise
   }
 }
 
-type WakeResult = Awaited<ReturnType<typeof bTrigger>>;
+type WakeResult = Awaited<ReturnType<typeof liveTrigger>>;
 
 async function triggerAndWaitRun(
   url: string,
@@ -96,7 +96,7 @@ async function triggerAndWaitRun(
   beeId: string,
   input: string,
 ): Promise<{ readonly trigger: WakeResult; readonly finished: Awaited<ReturnType<typeof waitForRest>> }> {
-  const trigger = await bTrigger(url, token, liveId, beeId, input);
+  const trigger = await liveTrigger(url, token, liveId, beeId, input);
   assertAccepted(trigger);
   const finished = await waitForRest(url, token, liveId);
   return { trigger, finished };
@@ -128,7 +128,7 @@ test('load, status, trigger, status and unload work over real HTTP without leaki
   const bodies: unknown[] = [];
 
   const definition = foragerDefinition('main', `run ${PROMPT_SECRET} {{message}}`);
-  const load = await bLoad(info.url, token, {
+  const load = await liveLoadFrom(info.url, token, {
     definition,
     bindings: { only: { kind: 'fresh' } },
     project: env.project,
@@ -140,7 +140,7 @@ test('load, status, trigger, status and unload work over real HTTP without leaki
   assert.equal(publicStatusOf(load.body?.['status'])['rest'], true);
   bodies.push(load.body);
 
-  const list = await bList(info.url, token);
+  const list = await liveList(info.url, token);
   responses.push(list.text);
   assert.equal(list.status, 200);
   const lives = list.body?.['lives'] as Record<string, any>[];
@@ -148,7 +148,7 @@ test('load, status, trigger, status and unload work over real HTTP without leaki
   assert.equal(publicStatusOf(lives?.[0]?.['status'])['rest'], true);
   bodies.push(list.body);
 
-  const one = await bInspect(info.url, token, 'main');
+  const one = await liveInspect(info.url, token, 'main');
   responses.push(one.text);
   assert.equal(one.status, 200);
   assert.equal(one.body?.['liveId'], 'main');
@@ -160,12 +160,12 @@ test('load, status, trigger, status and unload work over real HTTP without leaki
   assert.equal(finished.body?.['status']?.['rest'], true);
   bodies.push(trigger.body, finished.body);
 
-  const after = await bInspect(info.url, token, 'main');
+  const after = await liveInspect(info.url, token, 'main');
   assert.equal(after.status, 200);
   assert.equal(after.body?.['status']?.['rest'], true);
   assert.equal(after.body?.['status']?.['nodes']?.[0]?.['receptor'], 0);
 
-  const unload = await bUnload(info.url, token, 'main');
+  const unload = await liveUnload(info.url, token, 'main');
   responses.push(unload.text);
   assert.equal(unload.status, 200);
   assert.equal(unload.body?.['unloaded'], true);
@@ -179,7 +179,7 @@ test('load, status, trigger, status and unload work over real HTTP without leaki
   assert.equal(sessionsAfterUnload.body?.['sessions']?.[0]?.['bound'], false);
   bodies.push(sessionsAfterUnload.body);
 
-  const gone = await bInspect(info.url, token, 'main');
+  const gone = await liveInspect(info.url, token, 'main');
   assert.equal(gone.status, 200);
   assert.equal(gone.body?.['status'], undefined);
 
@@ -226,7 +226,7 @@ test('GET /lives/<id>/output returns sorted forager output and never logs values
     },
     edges: [],
   };
-  const load = await bLoad(info.url, token, {
+  const load = await liveLoadFrom(info.url, token, {
     definition,
     bindings: { zeta: { kind: 'fresh' }, alpha: { kind: 'fresh' } },
     project: env.project,
@@ -234,14 +234,14 @@ test('GET /lives/<id>/output returns sorted forager output and never logs values
   assert.equal(load.status, 200);
 
   // Loaded but no completed execution: inspect is the empty output view.
-  const empty = await bInspect(info.url, token, 'outputs');
+  const empty = await liveInspect(info.url, token, 'outputs');
   assert.equal(empty.status, 200);
   assert.equal(empty.body?.['liveId'], 'outputs');
   assert.deepEqual(empty.body?.['outputs'], []);
   for (const nodeId of ['zeta', 'alpha']) {
     await triggerBeeAndWait(info.url, token, 'outputs', nodeId, `${nodeId}-input`);
   }
-  const response = await bOutput(info.url, token, 'outputs');
+  const response = await liveOutput(info.url, token, 'outputs');
   assert.equal(response.status, 200);
   assert.equal(response.body?.['ok'], true);
   assert.equal(response.body?.['liveId'], 'outputs');
@@ -252,21 +252,21 @@ test('GET /lives/<id>/output returns sorted forager output and never logs values
     { nodeId: 'alpha', value: { message: OUTPUT_SECRET } },
     { nodeId: 'zeta', value: { message: OUTPUT_SECRET } },
   ]);
-  const status = await bInspect(info.url, token, 'outputs');
+  const status = await liveInspect(info.url, token, 'outputs');
   assert.equal(status.status, 200);
-  const unknown = await bOutput(info.url, token, 'missing');
+  const unknown = await liveOutput(info.url, token, 'missing');
   assert.equal(unknown.status, 404);
   assert.equal(unknown.body?.['code'], 'not-found');
-  const tooLong = await bOutput(info.url, token, 'a'.repeat(513));
+  const tooLong = await liveOutput(info.url, token, 'a'.repeat(513));
   assert.equal(tooLong.status, 404);
   const wrongMethod = await postJson(info.url, token, '/lives/outputs/output', {});
   assert.equal(wrongMethod.status, 405);
   assert.equal(wrongMethod.body?.['code'], 'method-not-allowed');
 
   // Unload releases the field, so its memory-only outputs are unreadable.
-  const unload = await bUnload(info.url, token, 'outputs');
+  const unload = await liveUnload(info.url, token, 'outputs');
   assert.equal(unload.status, 200);
-  const afterUnload = await bOutput(info.url, token, 'outputs');
+  const afterUnload = await liveOutput(info.url, token, 'outputs');
   assert.equal(afterUnload.status, 404);
   assert.equal(afterUnload.body?.['code'], 'not-found');
   // Metadata-only logging: no output value, prompt or bearer token.
@@ -294,14 +294,14 @@ test('unknown graphs return 404 and a duplicate load returns 409 with current st
   });
   const { info, token } = running;
 
-  const unknownStatus = await bInspect(info.url, token, 'missing');
+  const unknownStatus = await liveInspect(info.url, token, 'missing');
   assert.equal(unknownStatus.status, 404);
   assert.equal(unknownStatus.body?.['code'], 'not-found');
 
-  const unknownTrigger = await bTrigger(info.url, token, 'missing', 'only', 'x');
+  const unknownTrigger = await liveTrigger(info.url, token, 'missing', 'only', 'x');
   assert.equal(unknownTrigger.status, 404);
 
-  const unknownUnload = await bUnload(info.url, token, 'missing');
+  const unknownUnload = await liveUnload(info.url, token, 'missing');
   assert.equal(unknownUnload.status, 404);
 
   const definition = foragerDefinition('dup', 'dup {{message}}');
@@ -311,12 +311,12 @@ test('unknown graphs return 404 and a duplicate load returns 409 with current st
     bindings: { only: { kind: 'session', sessionId: session.sessionId } },
     project: env.project,
   };
-  const first = await bLoad(info.url, token, body);
+  const first = await liveLoadFrom(info.url, token, body);
   assert.equal(first.status, 200);
   const created = env.adapter.displayNames.length;
   assert.equal(created, 1);
 
-  const duplicate = await bLoad(info.url, token, body);
+  const duplicate = await liveLoadFrom(info.url, token, body);
   assert.equal(duplicate.status, 409);
   assert.equal(duplicate.body?.['code'], 'conflict');
   assert.equal(publicStatusOf(duplicate.body?.['status'])['rest'], true);
@@ -343,7 +343,7 @@ test('a hover graph unloads at idle and answer lazy-loads it again', async (t) =
     },
     edges: [],
   };
-  const load = await bLoad(info.url, token, {
+  const load = await liveLoadFrom(info.url, token, {
     definition,
     bindings: {},
     project: env.project,
@@ -351,19 +351,19 @@ test('a hover graph unloads at idle and answer lazy-loads it again', async (t) =
   assert.equal(load.status, 200);
   assert.equal(load.body?.['status']?.['rest'], true);
 
-  const trigger = await bTrigger(info.url, token, 'hover', 'ask', INPUT_SECRET);
+  const trigger = await liveTrigger(info.url, token, 'hover', 'ask', INPUT_SECRET);
   assert.equal(trigger.status, 202);
   await waitForHover(info.url, token, 'hover');
 
   // A user hover no longer blocks unload: the field is snapshotted and released.
-  const unload = await bUnload(info.url, token, 'hover');
+  const unload = await liveUnload(info.url, token, 'hover');
   assert.equal(unload.status, 200);
-  const released = await bInspect(info.url, token, 'hover');
+  const released = await liveInspect(info.url, token, 'hover');
   assert.equal(released.status, 200);
   assert.equal(released.body?.['status'], undefined);
 
   // The persisted hover is answerable: the delivery loads the same field first.
-  const answer = await bAnswer(info.url, token, 'hover', 'ask', 'done');
+  const answer = await liveAnswer(info.url, token, 'hover', 'ask', 'done');
   assert.equal(answer.status, 202);
   await waitForRest(info.url, token, 'hover');
 });
@@ -382,7 +382,7 @@ test('answer resolves an open user hover over real HTTP and rejects invalid targ
   const responses: string[] = [];
 
   const definition = userAnswerComposition('answer-memory');
-  const load = await bLoad(info.url, token, {
+  const load = await liveLoadFrom(info.url, token, {
     definition,
     bindings: {},
     project: env.project,
@@ -390,13 +390,13 @@ test('answer resolves an open user hover over real HTTP and rejects invalid targ
   responses.push(load.text);
   assert.equal(load.status, 200);
 
-  const trigger = await bTrigger(info.url, token, 'answer-memory', 'ask', INPUT_SECRET);
+  const trigger = await liveTrigger(info.url, token, 'answer-memory', 'ask', INPUT_SECRET);
   responses.push(trigger.text);
   assert.equal(trigger.status, 202);
   await waitForHover(info.url, token, 'answer-memory');
   const hoverToken = hoverTokenOf(running.server, 'answer-memory', 'ask');
 
-  const wrongToken = await bAnswer(
+  const wrongToken = await liveAnswer(
     info.url,
     token,
     'answer-memory',
@@ -412,7 +412,7 @@ test('answer resolves an open user hover over real HTTP and rejects invalid targ
   assert.equal(wrongToken.text.includes(hoverToken), false);
 
   for (const badToken of ['', `bad\u0000token`, `bad\u0007token`, 'x'.repeat(4_097)]) {
-    const rejected = await bAnswer(
+    const rejected = await liveAnswer(
       info.url,
       token,
       'answer-memory',
@@ -424,7 +424,7 @@ test('answer resolves an open user hover over real HTTP and rejects invalid targ
     assert.equal(rejected.status, 400, JSON.stringify(badToken.slice(0, 8)));
     assert.equal(rejected.body?.['code'], 'bad-request');
   }
-  const answered = await bAnswer(
+  const answered = await liveAnswer(
     info.url,
     token,
     'answer-memory',
@@ -436,28 +436,28 @@ test('answer resolves an open user hover over real HTTP and rejects invalid targ
   assert.equal(answered.status, 202);
   assert.deepEqual(answered.body, { ok: true });
 
-  const again = await bAnswer(info.url, token, 'answer-memory', 'ask', 'again');
+  const again = await liveAnswer(info.url, token, 'answer-memory', 'ask', 'again');
   responses.push(again.text);
   assert.equal(again.status, 409);
   assert.equal(again.body?.['code'], 'conflict', again.text);
 
-  const unknownGraph = await bAnswer(info.url, token, 'missing', 'ask', 'x');
+  const unknownGraph = await liveAnswer(info.url, token, 'missing', 'ask', 'x');
   responses.push(unknownGraph.text);
   assert.equal(unknownGraph.status, 404);
 
-  const unknownNode = await bAnswer(info.url, token, 'answer-memory', 'absent', 'x');
+  const unknownNode = await liveAnswer(info.url, token, 'answer-memory', 'absent', 'x');
   responses.push(unknownNode.text);
   assert.equal(unknownNode.status, 400);
 
   const foragerDefinitionBody = foragerDefinition('answer-forager', 'run {{message}}');
-  const foragerLoad = await bLoad(info.url, token, {
+  const foragerLoad = await liveLoadFrom(info.url, token, {
     definition: foragerDefinitionBody,
     bindings: { only: { kind: 'fresh' } },
     project: env.project,
   });
   responses.push(foragerLoad.text);
   assert.equal(foragerLoad.status, 200);
-  const nonUser = await bAnswer(info.url, token, 'answer-forager', 'only', 'x');
+  const nonUser = await liveAnswer(info.url, token, 'answer-forager', 'only', 'x');
   responses.push(nonUser.text);
   assert.equal(nonUser.status, 400);
   assert.equal(nonUser.body?.['code'], 'bad-request');

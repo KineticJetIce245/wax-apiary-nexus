@@ -16,8 +16,8 @@ import {
   type TestEnv,
 } from './support/control-server-fixtures.js';
 import {
-  bLoad,
-  bTrigger,
+  liveLoadFrom,
+  liveTrigger,
   postJson,
   waitForRest,
 } from './support/control-server-http.js';
@@ -278,7 +278,7 @@ test(
     const running = await startEnv(t, env);
     const session = await env.registry.create(env.project, { harness: 'codex' });
 
-    const loaded = await bLoad(running.info.url, running.token, {
+    const loaded = await liveLoadFrom(running.info.url, running.token, {
       definition: foragerDefinition('wake-vs-dispatch'),
       bindings: { only: { kind: 'session', sessionId: session.sessionId } },
       project: env.project,
@@ -299,7 +299,7 @@ test(
 
     // Delivery is accepted (202) even though the busy execution will be
     // refused in the background; the control plane owns no execution state.
-    const wake = await bTrigger(running.info.url, running.token, 'wake-vs-dispatch', 'only', 'go');
+    const wake = await liveTrigger(running.info.url, running.token, 'wake-vs-dispatch', 'only', 'go');
     assert.equal(wake.status, 202, wake.text);
     await waitForRest(running.info.url, running.token, 'wake-vs-dispatch');
     assert.equal(adapter.prompts.includes('wake go'), false);
@@ -309,7 +309,7 @@ test(
     assert.ok(executionId !== undefined, 'dispatch never reached the adapter');
     adapter.release(executionId);
 
-    const retried = await bTrigger(running.info.url, running.token, 'wake-vs-dispatch', 'only', 'go2');
+    const retried = await liveTrigger(running.info.url, running.token, 'wake-vs-dispatch', 'only', 'go2');
     assert.equal(retried.status, 202, retried.text);
     await waitForPrompt(adapter, 'wake go2');
     const retryExecutionId = adapter.executionIds.at(-1);

@@ -51,7 +51,7 @@ import {
   getJson,
   postJson,
   liveFrom,
-  bLoad,
+  liveLoadFrom,
   withTimeout,
   freePort,
   rawGet,
@@ -189,7 +189,7 @@ test('invalid live objects and projects are rejected without creating sessions',
   assert.equal(env.registry.list().length, 0);
   assert.equal(env.adapter.displayNames.length, 0);
 
-  const missingProjectDirectory = await bLoad(info.url, token, {
+  const missingProjectDirectory = await liveLoadFrom(info.url, token, {
     definition: foragerDefinition('bad-project', 'bad {{message}}'),
     bindings: { only: { kind: 'fresh' } },
     project: {

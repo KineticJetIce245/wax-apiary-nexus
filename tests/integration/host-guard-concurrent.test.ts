@@ -12,8 +12,8 @@ import { SessionRegistry } from '../../src/session/session-registry.js';
 import { Workspace } from '../../src/session/workspace.js';
 import {
   autoDecideGuards,
-  bLoadLive,
-  bTrigger,
+  liveLoadHive,
+  liveTrigger,
   getJson,
   type GuardAutoDecider,
   liveFrom,
@@ -217,7 +217,7 @@ test(
       ] as const;
       for (const [liveId, sessionId] of lives) {
         const loadStartedAt = Date.now();
-        const loaded = await bLoadLive(
+        const loaded = await liveLoadHive(
           info.url,
           token,
           liveFrom(
@@ -238,14 +238,14 @@ test(
       }
       const markerA = `CONCURRENT-A-${String(Date.now())}`;
       const markerB = `CONCURRENT-B-${String(Date.now())}`;
-      const wakeA = bTrigger(
+      const wakeA = liveTrigger(
         info.url,
         token,
         'concurrent-a',
         'only',
         writePrompt('marker-a.txt', markerA),
       );
-      const wakeB = bTrigger(
+      const wakeB = liveTrigger(
         info.url,
         token,
         'concurrent-b',

@@ -55,9 +55,9 @@ import {
 } from './support/control-server-adapters.js';
 import {
   authHeader,
-  bInspect,
-  bLoad,
-  bUnload,
+  liveInspect,
+  liveLoadFrom,
+  liveUnload,
   getJson,
   postJson,
   readResponse,
@@ -87,7 +87,7 @@ test('session list exposes routing metadata and close refuses busy or bound sess
 
   const definition = foragerDefinition('sessions-graph', 'run {{message}}');
   const boundRecord = await env.registry.create(env.project, { displayName: 'bound' });
-  const loaded = await bLoad(info.url, token, {
+  const loaded = await liveLoadFrom(info.url, token, {
     definition,
     bindings: { only: { kind: 'session', sessionId: boundRecord.sessionId } },
     project: env.project,
@@ -145,7 +145,7 @@ test('session list exposes routing metadata and close refuses busy or bound sess
   assert.equal(boundClose.status, 409, 'bound close');
   assert.equal(boundClose.body?.['code'], 'conflict');
   assert.equal(env.registry.get(boundRecord.sessionId)?.sessionId, boundRecord.sessionId);
-  assert.equal((await bInspect(info.url, token, 'sessions-graph')).status, 200);
+  assert.equal((await liveInspect(info.url, token, 'sessions-graph')).status, 200);
 
   // An idle, unbound session closes for real and disappears from the list.
   const closed = await postJson(info.url, token, '/sessions/close', {
@@ -239,7 +239,7 @@ test('an unloaded graph leaves its session listable and closable', async (t) => 
 
   const definition = foragerDefinition('retained-session', 'run {{message}}');
   const session = await env.registry.create(env.project);
-  const load = await bLoad(info.url, token, {
+  const load = await liveLoadFrom(info.url, token, {
     definition,
     bindings: { only: { kind: 'session', sessionId: session.sessionId } },
     project: env.project,
@@ -247,7 +247,7 @@ test('an unloaded graph leaves its session listable and closable', async (t) => 
   assert.equal(load.status, 200);
   assert.equal(adapter.closedNativeIds.length, 0);
 
-  const unload = await bUnload(info.url, token, 'retained-session');
+  const unload = await liveUnload(info.url, token, 'retained-session');
   assert.equal(unload.status, 200);
   assert.deepEqual(adapter.closedNativeIds, []);
 
@@ -307,7 +307,7 @@ test('POST /sessions/sweep closes orphan idle sessions but never bound or busy o
   const definition = foragerDefinition('session-sweep-graph', 'run {{message}}');
   const bound = await env.registry.create(env.project);
   assert.equal(bound.nativeId, 'native-3');
-  const loaded = await bLoad(info.url, token, {
+  const loaded = await liveLoadFrom(info.url, token, {
     definition,
     bindings: { only: { kind: 'session', sessionId: bound.sessionId } },
     project: env.project,
@@ -338,7 +338,7 @@ test('POST /sessions/sweep closes orphan idle sessions but never bound or busy o
   assert.ok(env.registry.get(bound.sessionId) !== undefined);
   assert.deepEqual(adapter.closedNativeIds, ['native-2']);
   // The loaded graph is untouched and its session still bound.
-  assert.equal((await bInspect(info.url, token, 'session-sweep-graph')).status, 200);
+  assert.equal((await liveInspect(info.url, token, 'session-sweep-graph')).status, 200);
 
   // The explicit session list still exposes only the five documented fields.
   const list = await getJson(info.url, token, '/sessions');

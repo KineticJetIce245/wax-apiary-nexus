@@ -72,7 +72,7 @@ export function liveFrom(
   );
 }
 
-export async function bLoad(
+export async function liveLoadFrom(
   url: string,
   token: string,
   body: Record<string, any>,
@@ -83,7 +83,7 @@ export async function bLoad(
   });
 }
 
-export async function bLoadLive(
+export async function liveLoadHive(
   url: string,
   token: string,
   live: LiveHive,
@@ -95,7 +95,7 @@ export async function bLoadLive(
   });
 }
 
-export async function bTrigger(
+export async function liveTrigger(
   url: string,
   token: string,
   liveId: string,
@@ -105,7 +105,7 @@ export async function bTrigger(
   return postJson(url, token, '/lives/trigger', { liveId, beeId, input: inputOf(value) });
 }
 
-export async function bAnswer(
+export async function liveAnswer(
   url: string,
   token: string,
   liveId: string,
@@ -143,7 +143,7 @@ export async function waitForRest(
 ): Promise<HttpResult> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const result = await bInspect(url, token, liveId);
+    const result = await liveInspect(url, token, liveId);
     const status = result.body?.['status'];
     if (
       result.status === 200 &&
@@ -210,7 +210,7 @@ export async function settleTriggerWith(
   return waitForRestWith(call, liveId, timeoutMs, stopAtHovered);
 }
 
-export async function bUnload(
+export async function liveUnload(
   url: string,
   token: string,
   liveId: string,
@@ -218,7 +218,7 @@ export async function bUnload(
   return postJson(url, token, '/lives/unload', { liveId });
 }
 
-export async function bInspect(
+export async function liveInspect(
   url: string,
   token: string,
   liveId: string,
@@ -226,7 +226,7 @@ export async function bInspect(
   return getJson(url, token, `/lives/${encodeURIComponent(liveId)}/inspect`);
 }
 
-export async function bOutput(
+export async function liveOutput(
   url: string,
   token: string,
   liveId: string,
@@ -234,7 +234,7 @@ export async function bOutput(
   return getJson(url, token, `/lives/${encodeURIComponent(liveId)}/output`);
 }
 
-export async function bList(url: string, token: string): Promise<HttpResult> {
+export async function liveList(url: string, token: string): Promise<HttpResult> {
   return getJson(url, token, '/lives');
 }
 

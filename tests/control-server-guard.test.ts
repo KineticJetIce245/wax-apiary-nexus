@@ -11,8 +11,8 @@ import { SessionRegistry } from '../src/session/session-registry.js';
 import { Workspace } from '../src/session/workspace.js';
 import { FakeAdapter } from './support/fake-adapter.js';
 import {
-  bOutput,
-  bTrigger,
+  liveOutput,
+  liveTrigger,
   liveFrom,
   waitForRest,
 } from './support/control-server-http.js';
@@ -332,7 +332,7 @@ test('a pending native approval is listed and allowed through the broker', async
     200,
   );
 
-  const triggerPromise = bTrigger(running.url, running.token, 'guarded', 'only', 'go');
+  const triggerPromise = liveTrigger(running.url, running.token, 'guarded', 'only', 'go');
   await waitFor(async () => (await get(running, '/guards'))['guards'].length === 1);
 
   const guard = await assertSingleGuard(running, env, 'guarded');
@@ -357,7 +357,7 @@ test('a pending native approval is listed and allowed through the broker', async
 
   // Guard is a trigger modifier, not a separate run: the field keeps the
   // guarded bee's last output and exposes no run identity.
-  const run = await bOutput(running.url, running.token, 'guarded');
+  const run = await liveOutput(running.url, running.token, 'guarded');
   assert.equal(run.status, 200);
   assert.equal(run.body?.['runId'], undefined);
   assert.deepEqual(run.body?.['outputs'], [
@@ -395,7 +395,7 @@ test('an expired guard decision is rejected without auto-allow', async (t) => {
   assert.equal(loaded.status, 200);
 
   const startedAt = Date.now();
-  const wakePromise = bTrigger(running.url, running.token, 'expired', 'only', 'go');
+  const wakePromise = liveTrigger(running.url, running.token, 'expired', 'only', 'go');
   const guard = await waitForGuard(running, wakePromise);
   // An empty guard list means the broker already settled the request at its
   // deadline. The runtime timer fires first and notifies the broker.
@@ -438,7 +438,7 @@ test('reject and timeout never auto-allow', async (t) => {
     project: env.project,
   });
 
-  const rejectedPromise = bTrigger(running.url, running.token, 'guarded', 'only', 'reject');
+  const rejectedPromise = liveTrigger(running.url, running.token, 'guarded', 'only', 'reject');
   const rejectedGuard = await waitForGuard(running, rejectedPromise);
   assert.ok(rejectedGuard !== undefined);
   assert.equal(
@@ -454,7 +454,7 @@ test('reject and timeout never auto-allow', async (t) => {
   assert.equal(rejected.status, 202);
   assert.deepEqual(adapter.approvals.map((item) => item.kind), ['reject_once']);
 
-  const timedOutPromise = bTrigger(running.url, running.token, 'guarded', 'only', 'timeout');
+  const timedOutPromise = liveTrigger(running.url, running.token, 'guarded', 'only', 'timeout');
   await waitFor(async () => (await get(running, '/guards'))['guards'].length === 1);
   await waitFor(async () => (await get(running, '/guards'))['guards'].length === 0);
   const timedOut = await timedOutPromise;

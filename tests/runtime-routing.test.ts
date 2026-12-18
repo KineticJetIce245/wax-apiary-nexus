@@ -297,13 +297,17 @@ test('a busy queue-capable session is bound and its forager prompt queues FIFO',
   assert.ok(node?.kind === 'forager');
 
   const pending = instantiated.routing.execute(node, text('next'));
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.equal(adapter.activeExecutionId(record.sessionId), first.id);
-  assert.equal(adapter.waitingExecutionIds(record.sessionId).length, 1);
+  const deadline = Date.now() + 1_000;
+  while (adapter.waitingExecutionIds(record.nativeId).length === 0) {
+    assert.ok(Date.now() < deadline, 'forager prompt was not queued in the adapter');
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  assert.equal(adapter.activeExecutionId(record.nativeId), first.id);
+  assert.equal(adapter.waitingExecutionIds(record.nativeId).length, 1);
   assert.deepEqual(adapter.prompts.map((prompt) => prompt.text), ['hold', 'run next']);
 
-  adapter.completeActive(record.sessionId, 'first done');
-  adapter.completeActive(record.sessionId, 'second done');
+  adapter.completeActive(record.nativeId, 'first done');
+  adapter.completeActive(record.nativeId, 'second done');
   assert.deepEqual(await pending, { message: 'second done' });
   assert.equal(registry.isBusy(record.sessionId), false);
 });

@@ -38,11 +38,6 @@ export class LiveHiveHostRead {
     );
   }
 
-  /** True only when the currently loaded graph is marked ephemeral. */
-  isEphemeral(graphId: LiveHiveId): boolean {
-    return this.context.graphs.peek(graphId)?.value.ephemeral === true;
-  }
-
   /**
    * Read-only catalog snapshot. An unloaded LiveHive keeps its identity and
    * last-unload reason; without a catalog this is empty.
@@ -131,6 +126,7 @@ export class LiveHiveHostRead {
       graphRevision: live.definition.graphRevision,
       rest: snapshot.rest,
       hovered: snapshotHovered(snapshot),
+      ...(live.ephemeral ? { ephemeral: true as const } : {}),
       nodes,
       ...(live.recovery === undefined
         ? {}

@@ -898,14 +898,15 @@ Current implementation (M20c3 slice; full C5/C5e redesign still TBD):
   Invalid object/other-root input stays `400 bad-request`. An accepted dispatch
   returns `202 {ok:true}` with no output or run id; activation failures after
   handoff still follow the current error+drop placeholder.
-- The host owns an explicit `isEphemeral(graphId)` capability. Public
-  `LiveHiveService` operations by id (`trigger`, `answer`, `save`, `unload`,
-  `load`, `new`, `instantiate`, `migrate`) and `LiveHiveReadService`
-  `inspect`/`output` treat an ephemeral id as `not-found` (HTTP 404, CLI exit 1
-  with `code=not-found`); `list` excludes it and no `live.json`, catalog entry
-  or Honey file is created. Host-internal `trigger`/`answer`/`statusOf`/
-  `bindingsOf`/`outputsOf`/`unload` still serve `DispatchService` and the
-  late-result path.
+- The existing `statusOf(graphId)` read surface carries an optional
+  `ephemeral: true` marker for loaded ephemeral graphs only; normal status
+  output is unchanged. Public `LiveHiveService` operations by id (`trigger`,
+  `answer`, `save`, `unload`, `load`, `new`, `instantiate`, `migrate`) and
+  `LiveHiveReadService` `inspect`/`output` treat an ephemeral id as `not-found`
+  (HTTP 404, CLI exit 1 with `code=not-found`); `list` excludes it and no
+  `live.json`, catalog entry or Honey file is created. Host-internal
+  `trigger`/`answer`/`statusOf`/`bindingsOf`/`outputsOf`/`unload` still serve
+  `DispatchService` and the late-result path.
 - Release is observed at Rest and requires the scheduler to report no future
   occurrence (`SchedulerService.hasFuture`): a future `at` keeps the ephemeral
   graph loaded while resting until it fires and the graph returns Rest; an

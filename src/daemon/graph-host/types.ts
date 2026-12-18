@@ -144,6 +144,8 @@ export interface LiveHiveStatus {
   readonly graphRevision: string;
   readonly rest: boolean;
   readonly hovered: boolean;
+  /** Present only when the graph is a transient ephemeral dispatch graph. */
+  readonly ephemeral?: true;
   readonly nodes: readonly LiveHiveNodeStatus[];
   /**
    * What a Honey restore resumed, keyed by node id only. A restored active is

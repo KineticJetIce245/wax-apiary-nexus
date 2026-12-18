@@ -166,7 +166,7 @@ test('ephemeral graph with a future at trigger survives Rest and is destroyed af
     undefined,
     'a future at trigger keeps the ephemeral graph loaded while resting',
   );
-  assert.equal(host.isEphemeral(id), true);
+  assert.equal(host.statusOf(id)?.ephemeral, true);
 
   timers.advance(1_000);
   await waitUntil(
@@ -178,7 +178,7 @@ test('ephemeral graph with a future at trigger survives Rest and is destroyed af
     () => host.statusOf(id) === undefined,
     'the ephemeral graph to be destroyed after its last at trigger',
   );
-  assert.equal(host.isEphemeral(id), false);
+  assert.equal(host.statusOf(id), undefined);
 
   timers.advance(5_000);
   await tick();
@@ -225,7 +225,7 @@ test('ephemeral graph with a recurring every trigger stays loaded across Rest', 
       undefined,
       'a recurring every trigger always has a future occurrence',
     );
-    assert.equal(host.isEphemeral(id), true);
+    assert.equal(host.statusOf(id)?.ephemeral, true);
   }
 
   assert.equal(await host.unload(id), true);
@@ -263,7 +263,7 @@ test('ephemeral graph without schedules is still released at Rest', async (t) =>
     () => host.statusOf('ephemeral-rest') === undefined,
     'the unscheduled ephemeral graph to release at Rest',
   );
-  assert.equal(host.isEphemeral('ephemeral-rest'), false);
+  assert.equal(host.statusOf('ephemeral-rest'), undefined);
   assert.deepEqual(env.adapter.allPrompts, ['plain go']);
 });
 
@@ -307,5 +307,5 @@ test('internal dispatch graph is accepted and released without schedules', async
     () => adapter.prompts.length === 1 && host.statusOf(id) === undefined,
     'the internal dispatch graph to accept and release',
   );
-  assert.equal(host.isEphemeral(id), false);
+  assert.equal(host.statusOf(id), undefined);
 });

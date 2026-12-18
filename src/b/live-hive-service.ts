@@ -488,7 +488,7 @@ function packageInput(input: string | Value): Value {
 
 function addressableId(repo: LiveHiveRepository, host: LiveHiveHost, liveId: string): string {
   const id = repo.requireLiveId(liveId);
-  if (host.isEphemeral(id)) throw new LiveHiveServiceError('not-found', `live hive is not loaded: ${id}`);
+  if (host.statusOf(id)?.ephemeral === true) throw new LiveHiveServiceError('not-found', `live hive is not loaded: ${id}`);
   return id;
 }
 

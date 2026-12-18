@@ -196,7 +196,9 @@ project, ambiguous multi-harness fresh missing explicit harness
 whitespace-only string input as typed `400 bad-request` before handoff, while a
 single-harness default still resolves. An accepted dispatch still acknowledges
 `202 { ok: true }` with no output or run id. Ephemeral graphs are marked and
-queried through the host's explicit `isEphemeral` capability: public
+exposed through the existing `statusOf(graphId)` read surface with an optional
+`ephemeral: true` marker only for ephemeral graphs (normal status output is
+unchanged): public
 trigger/answer/save/unload/load/new/instantiate/migrate, read inspect/output and
 list, HTTP and CLI treat a known `dispatch-<uuid>` id as not-found/not listed,
 and no live.json, catalog or Honey entry is created. Schedules may target an

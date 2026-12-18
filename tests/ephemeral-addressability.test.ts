@@ -109,8 +109,8 @@ test('ephemeral graphs are unaddressable from every public service and read surf
   });
   await host.trigger(id, 'only', text('hold'));
   await waitUntil(() => env.adapter.allPrompts.length === 1, 'the ephemeral prompt to start');
-  assert.equal(host.isEphemeral(id), true);
-  assert.equal(host.isEphemeral('not-loaded'), false);
+  assert.equal(host.statusOf(id)?.ephemeral, true);
+  assert.equal(host.statusOf('not-loaded'), undefined);
   assert.equal(host.status().length, 0);
   const template = service.compose(simpleTemplate());
 
@@ -118,13 +118,13 @@ test('ephemeral graphs are unaddressable from every public service and read surf
 
   // None of the rejected public operations touched the graph, sessions or disk.
   assert.equal(host.statusOf(id) !== undefined, true);
-  assert.equal(host.isEphemeral(id), true);
+  assert.equal(host.statusOf(id)?.ephemeral, true);
   assert.equal(existsSync(join(livesRoot, id, 'live.json')), false);
   assert.deepEqual(env.adapter.allPrompts, ['hold']);
 
   env.adapter.releaseHeld();
   await waitUntil(() => host.statusOf(id) === undefined, 'the ephemeral graph to release');
-  assert.equal(host.isEphemeral(id), false);
+  assert.equal(host.statusOf(id), undefined);
 });
 
 class HoldingAdapter extends FakeAdapter {

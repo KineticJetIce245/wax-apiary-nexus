@@ -1,4 +1,4 @@
-import type { GraphBindings } from '../../graph/binding.js';
+import type { ForagerBinding, GraphBindings } from '../../graph/binding.js';
 import type { LiveHiveId } from '../../graph/registry.js';
 import type { InstantiatedForagers } from '../../session/instantiate-foragers.js';
 import type {
@@ -17,9 +17,11 @@ export type ReloadField = (options: LoadGraphOptions) => Promise<void>;
 
 /**
  * Configures the host-side late-result path for one loaded graph. The reload
- * names the same LiveHive id, project and explicit sessions, so loading the
- * field again never creates a replacement session. Without a durable snapshot
- * the retained executor is still released and the result is dropped.
+ * computes current explicit session bindings at reload time (including
+ * lazily created sessions) and preserves original fresh bindings for nodes
+ * without a session, so loading the field again never loses the session.
+ * Without a durable snapshot the retained executor is still released and the
+ * result is dropped.
  */
 export function lateResultHook(
   context: LiveHiveHostContext,
@@ -48,19 +50,11 @@ export function lateResultHook(
   if (honey === undefined) {
     return () => releaseOld();
   }
-  const reloadOptions: LoadGraphOptions = {
-    definition: options.definition,
-    bindings: explicitSessionBindings(instantiated),
-    project: options.project,
-    ...(options.idleTtlMs === undefined ? {} : { idleTtlMs: options.idleTtlMs }),
-    restoreHoney: true,
-    ...(options.onFreshOncePromoted === undefined ? {} : { onFreshOncePromoted: options.onFreshOncePromoted }),
-  };
   let queue: LateResultQueue | undefined;
   queue = new LateResultQueue({
     graphId,
     context,
-    reload: () => reloadField(reloadOptions),
+    reload: () => reloadField(reloadOptionsFor(options, instantiated)),
     apply: (nodeId, outcome) => applyLateResultToLoaded(context, graphId, nodeId, outcome),
     release: () => {
       if (releaseOld()) {
@@ -71,13 +65,23 @@ export function lateResultHook(
   return (nodeId, outcome) => queue?.enqueue(nodeId, outcome);
 }
 
-/** One explicit binding per bound Bee; reloads reuse those exact sessions. */
-function explicitSessionBindings(instantiated: InstantiatedForagers): GraphBindings {
-  const bindings: Record<NodeId, { readonly kind: 'session'; readonly sessionId: string }> = {};
+/** Build reload options with bindings from the current session state. */
+function reloadOptionsFor(
+  options: LoadGraphOptions,
+  instantiated: InstantiatedForagers,
+): LoadGraphOptions {
+  const bindings: Record<NodeId, ForagerBinding> = { ...options.bindings };
   for (const [nodeId, record] of instantiated.sessions) {
     bindings[nodeId] = { kind: 'session', sessionId: record.sessionId };
   }
-  return bindings;
+  return {
+    definition: options.definition,
+    bindings,
+    project: options.project,
+    ...(options.idleTtlMs === undefined ? {} : { idleTtlMs: options.idleTtlMs }),
+    restoreHoney: true,
+    ...(options.onFreshOncePromoted === undefined ? {} : { onFreshOncePromoted: options.onFreshOncePromoted }),
+  };
 }
 
 /**

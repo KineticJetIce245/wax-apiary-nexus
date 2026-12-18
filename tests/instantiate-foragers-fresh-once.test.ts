@@ -8,9 +8,16 @@ import {
   type ForagerNode,
 } from '../src/runtime/index.js';
 import { ForagerExecutionError } from '../src/session/forager.js';
-import { instantiateForagers } from '../src/session/instantiate-foragers.js';
-import { SessionRegistry } from '../src/session/session-registry.js';
+import {
+  instantiateForagers,
+  SessionBindingUnavailableError,
+} from '../src/session/instantiate-foragers.js';
+import {
+  SessionRegistry,
+  type CreateSessionOptions,
+} from '../src/session/session-registry.js';
 import { Workspace } from '../src/session/workspace.js';
+import type { Project } from '../src/project/kernel.js';
 import { FakeAdapter } from './support/fake-adapter.js';
 import {
   makeHarness,
@@ -79,7 +86,7 @@ test('lazy_once load creates no session and an empty prompt creates nothing', as
   assert.deepEqual(promoted, []);
 });
 
-test('lazy_once creates on first execute, promotes after success and reuses the session', async (t) => {
+test('lazy_once creates on first execute, promotes after native completion and reuses the session', async (t) => {
   const { adapter, workspace, registry, project } = makeHarness();
   t.after(() => workspace.stop());
   const definition = lazyDefinition();
@@ -187,6 +194,7 @@ test('a promotion failure fails the activation and is retried on the next succes
   const record = registry.list()[0];
   assert.ok(record !== undefined);
   assert.deepEqual(promoted, []);
+  assert.equal(instantiated.executors.get('only')?.lastOutput, undefined);
 
   await instantiated.routing.execute(foragerOf(definition, 'only'), text('two'));
   await instantiated.routing.execute(foragerOf(definition, 'only'), text('three'));
@@ -194,6 +202,77 @@ test('a promotion failure fails the activation and is retried on the next succes
   assert.deepEqual(promoted, [record.sessionId]);
   assert.equal(adapter.displayNames.length, 1);
   assert.equal(adapter.prompts.length, 3);
+  assert.deepEqual(instantiated.executors.get('only')?.lastOutput, { message: 'ok' });
+});
+
+test('missing-conversation lazy creation is discarded and the next execution retries', async (t) => {
+  const { adapter, workspace, registry, project } = makeHarness();
+  t.after(() => workspace.stop());
+  const originalCreate = registry.create.bind(registry);
+  const createdIds: string[] = [];
+  let sabotage = true;
+  registry.create = async (targetProject: Project, options?: CreateSessionOptions) => {
+    const record = await originalCreate(targetProject, options);
+    createdIds.push(record.sessionId);
+    if (sabotage) {
+      sabotage = false;
+      await workspace.closeConversation(record.sessionId);
+    }
+    return record;
+  };
+  const definition = lazyDefinition();
+  const promoted: Array<[string, string]> = [];
+  const instantiated = await instantiateForagers({
+    definition,
+    bindings: { only: { kind: 'fresh', mode: 'lazy_once' } },
+    registry,
+    project,
+    onFreshOncePromoted: (nodeId, sessionId) => {
+      promoted.push([nodeId, sessionId]);
+    },
+  });
+  t.after(() => instantiated.dispose());
+
+  await assert.rejects(
+    instantiated.routing.execute(foragerOf(definition, 'only'), text('one')),
+    (error: unknown) =>
+      error instanceof SessionBindingUnavailableError &&
+      error.reason === 'missing-conversation',
+  );
+  assert.equal(registry.list().length, 0);
+  assert.equal(workspace.getConversation(createdIds[0] ?? ''), undefined);
+  assert.deepEqual(promoted, []);
+
+  await instantiated.routing.execute(foragerOf(definition, 'only'), text('two'));
+  const record = registry.list()[0];
+  assert.ok(record !== undefined);
+  assert.notEqual(record.sessionId, createdIds[0]);
+  assert.equal(adapter.displayNames.length, 2);
+  assert.deepEqual(promoted, [['only', record.sessionId]]);
+});
+
+test('concurrent direct executions share one lazily created session', async (t) => {
+  const { adapter, workspace, registry, project } = makeHarness();
+  t.after(() => workspace.stop());
+  const definition = lazyDefinition();
+  const instantiated = await instantiateForagers({
+    definition,
+    bindings: { only: { kind: 'fresh', mode: 'lazy_once' } },
+    registry,
+    project,
+  });
+  t.after(() => instantiated.dispose());
+  const node = foragerOf(definition, 'only');
+
+  const results = await Promise.allSettled([
+    instantiated.routing.execute(node, text('one')),
+    instantiated.routing.execute(node, text('two')),
+  ]);
+  assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
+  assert.equal(results.filter((result) => result.status === 'rejected').length, 1);
+  assert.equal(registry.list().length, 1);
+  assert.equal(adapter.displayNames.length, 1);
+  assert.equal(adapter.prompts.length, 1);
 });
 
 test('ordinary fresh stays per load, activation per activation and explicit reuse is unchanged', async (t) => {

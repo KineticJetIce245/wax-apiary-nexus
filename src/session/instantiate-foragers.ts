@@ -51,8 +51,10 @@ export interface InstantiatedForagers {
   readonly sessions: ReadonlyMap<NodeId, SessionRecord>;
   readonly routing: RoutingForagerExecutor;
   /**
-   * Sessions created by this call (including lazy/activation sessions created
-   * later), in creation order. Reused sessions are not included.
+   * Snapshot of sessions created during this call's load, in creation order.
+   * Reused sessions are not included. Sessions created later by activation or
+   * lazy_once executors are recorded in `sessions` but are not reflected in
+   * this snapshot.
    */
   readonly createdSessionIds: readonly string[];
   /** True while any child executor still awaits a native terminal event. */
@@ -277,22 +279,8 @@ function lazyOnceTarget(options: LazyOnceTargetOptions): InstantiationTarget {
         if (conversation !== undefined) {
           return conversation;
         }
-        const created = await options.registry.create(options.project, {
-          ...freshMetadata(options.binding),
-          harness: options.harness,
-        });
-        options.createdSessionIds.push(created.sessionId);
-        const next = options.workspace.getConversation(created.sessionId);
-        if (next === undefined) {
-          throw new SessionBindingUnavailableError(
-            options.nodeId,
-            created.sessionId,
-            'missing-conversation',
-          );
-        }
-        conversation = next;
-        options.sessions.set(options.nodeId, created);
-        return next;
+        conversation = await createLazyConversation(options);
+        return conversation;
       },
       ...(onPromoted === undefined
         ? {}
@@ -303,6 +291,45 @@ function lazyOnceTarget(options: LazyOnceTargetOptions): InstantiationTarget {
           }),
     },
   };
+}
+
+/** Create one lazy session; discard it best-effort if no conversation exists. */
+async function createLazyConversation(options: LazyOnceTargetOptions): Promise<Conversation> {
+  const created = await options.registry.create(options.project, {
+    ...freshMetadata(options.binding),
+    harness: options.harness,
+  });
+  options.createdSessionIds.push(created.sessionId);
+  try {
+    const conversation = options.workspace.getConversation(created.sessionId);
+    if (conversation === undefined) {
+      throw new SessionBindingUnavailableError(
+        options.nodeId,
+        created.sessionId,
+        'missing-conversation',
+      );
+    }
+    options.sessions.set(options.nodeId, created);
+    return conversation;
+  } catch (error) {
+    await discardCreatedSession(options, created.sessionId);
+    throw error;
+  }
+}
+
+async function discardCreatedSession(
+  options: LazyOnceTargetOptions,
+  sessionId: string,
+): Promise<void> {
+  try {
+    await options.registry.close(sessionId);
+  } catch {
+    return;
+  }
+  const index = options.createdSessionIds.indexOf(sessionId);
+  if (index !== -1) {
+    options.createdSessionIds.splice(index, 1);
+  }
 }
 
 function activationTarget(options: ActivationTargetOptions): InstantiationTarget {

@@ -207,21 +207,30 @@ Bee = {
   - `fresh_once`: **Implemented (M20c2, H1/D20)** — load creates no session
     and writes no binding. First activation/trigger lazily creates the native
     session with ordinary fresh metadata rules (harness/defaults/project); the
-    empty-prompt path still skips before conversation creation. After the
-    first successful activation completion it is promoted to an ordinary
-    explicitly bound forager by writing `bindings[nodeId] = sessionId` into
-    `live.json` (repository save plus service cache update). Once bound,
-    `sessionMode` is not treated specially and explicit-binding precedence
-    applies. Subsequent activations/loads/unloads reuse that session; harness/
-    project mismatch is an ordinary binding error (wrong-project/wrong-harness),
-    never silent delete/recreate. A failed first activation does not promote:
-    the loaded node may keep its lazily created session for retry, reload
-    before success creates a fresh one, and the old unbound session remains
-    until session sweep. If promotion persistence fails, that activation fails
-    (output not committed), the session stays attached for retry, and the next
-    successful activation retries promotion. No flow reads or writes
-    `<daemonDir>/graph-bindings.json`; the old file is left untouched on disk.
-    `GraphBindingStore` and its production wiring are removed.
+    empty-prompt path still skips before conversation creation. Promotion
+    happens at the first successful native completion (adapter reported
+    `completed`), before runtime reply validation, filtering, write-back and
+    drop; a later reply-validation/write-back failure does not undo promotion.
+    It promotes to an ordinary explicitly bound forager by writing
+    `bindings[nodeId] = sessionId` into `live.json` (repository save plus
+    service cache update), guarded by the load generation: a completion from a
+    generation invalidated by unload, migrate or a newer start is a silent
+    no-op (no write; old executor result still succeeds and the late-result
+    path reloads with current session bindings). Once bound, `sessionMode` is
+    not treated specially and explicit-binding precedence applies. Subsequent
+    activations/loads/unloads reuse that session; project mismatch follows
+    ordinary binding validation (`wrong-project`), while the session record's
+    harness is authoritative as with any explicit binding (`instantiateForagers`
+    passes no expected harness context, so the LiveHive path has no
+    wrong-harness check), never silent delete/recreate. Empty prompts, native
+    failed/cancelled/unknown outcomes and submit errors do not promote: the
+    loaded node may keep its lazily created session for retry, reload before
+    success creates a fresh one, and the old unbound session remains until
+    session sweep. If promotion persistence fails, that activation fails (no
+    committed output or write-back), the session stays attached for retry, and
+    the next successful native completion retries promotion. No flow reads or
+    writes `<daemonDir>/graph-bindings.json`; the old file is left untouched
+    on disk. `GraphBindingStore` and its production wiring are removed.
 - `counter` is a control Bee with config `{ max: positive integer, step?:
   positive integer }` (`step` defaults to 1) and exactly two outgoing beelines,
   `when: "continue"` and `when: "done"`. Each activation adds `step` to its

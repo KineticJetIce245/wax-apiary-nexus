@@ -10,7 +10,12 @@ import { assertValue } from '../runtime/index.js';
 import type { SessionRegistry } from '../session/session-registry.js';
 import type { HoneyStore } from '../storage/honey.js';
 import { DispatchService } from './dispatch-service.js';
-import { promoteFreshOnceBinding } from './fresh-once-binding.js';
+import {
+  installGeneration,
+  invalidateGeneration,
+  promotionCallback,
+  type LoadGeneration,
+} from './live-load-generation.js';
 import type { Bee, HiveTemplate, LiveHive, SessionParams } from './types.js';
 import { LiveHiveReadService } from './live-hive-read.js';
 import { LiveHiveRepository } from './live-hive-repository.js';
@@ -58,6 +63,7 @@ export type LiveHiveOverrides = Readonly<Record<string, SessionParams>>;
  */
 export class LiveHiveService {
   private readonly repository: LiveHiveRepository;
+  private readonly generations = new Map<string, LoadGeneration>();
   private readonly defaultProject: Project | undefined;
   readonly dispatchService: DispatchService;
   private readonly defaultHarness: string | undefined;
@@ -203,15 +209,13 @@ export class LiveHiveService {
   /** LiveHiveHost unload (which flushes Honey), then write live.json. */
   async unload(liveId: string): Promise<boolean> {
     const id = this.repository.requireLiveId(liveId);
-    const live = this.repository.cacheGet(id) ?? this.repository.tryReadLive(id);
-    if (live !== undefined) {
-      syncBindings(this.repository, id);
-    }
     const unloaded = await this.options.liveHiveHost.unload(id);
-    if (unloaded && live !== undefined) {
-      syncBindings(this.repository, id);
+    if (!unloaded) {
+      return false;
     }
-    return unloaded;
+    invalidateGeneration(this.generations, id);
+    syncBindings(this.repository, id);
+    return true;
   }
 
   /** Save a template; no live hive or session is created. */
@@ -245,6 +249,7 @@ export class LiveHiveService {
     if (!unloaded) {
       throw new LiveHiveServiceError('conflict', 'live hive is not unloadable');
     }
+    invalidateGeneration(this.generations, id);
     try {
       this.repository.saveLive(next);
       this.repository.cacheSet(next);
@@ -272,15 +277,17 @@ export class LiveHiveService {
       this.options.registry,
     );
     const definition = toCompositionDefinition(live);
+    const token: LoadGeneration = { active: false };
     const status = await this.options.liveHiveHost.loadGraph({
       definition,
       bindings: bindingsFor(live, defaults),
       project: resolvedProject,
       ...(this.defaultHarness === undefined ? {} : { defaultHarness: this.defaultHarness }),
       ...(restoreHoney === undefined ? {} : { restoreHoney }),
-      onFreshOncePromoted: (nodeId, sessionId) =>
-        promoteFreshOnceBinding(this.repository, live.liveId, nodeId, sessionId),
+      onFreshOncePromoted: promotionCallback(this.repository, live.liveId, token),
     });
+    token.active = true;
+    installGeneration(this.generations, live.liveId, token);
     syncBindings(this.repository, live.liveId);
     return status;
   }

@@ -750,21 +750,32 @@ matches §6.1:
   fresh creation. An empty rendered prompt still fails before conversation
   creation (M20b3). While the graph stays loaded, the node retains that
   conversation for later activations.
-- After the first successful activation completion, the host invokes the
-  LiveHiveService promotion callback, which writes
-  `bindings[nodeId] = sessionId` into `live.json` (repository save plus cache
-  update). Once bound, `sessionMode` is no longer treated as special; explicit
-  binding precedence applies. Subsequent activations, loads and unloads reuse
-  that session like any explicitly bound forager; project/harness mismatch
-  yields ordinary binding errors such as wrong-project/wrong-harness, never
-  silent replacement.
-- If the first activation fails before success (empty prompt, native
-  failure/cancel/unknown), promotion does not happen. The loaded node may
-  retain its lazily created session for retry; a reload before success creates
-  a fresh session, leaving the old one unbound/unreferenced until session
-  sweep. If promotion persistence itself fails, that activation fails (its
-  output is not committed), the lazily created session stays attached for
-  retry, and the next successful activation retries promotion.
+- Promotion happens at the first successful **native completion** (the adapter
+  reported `completed`), before runtime reply validation, filtering, write-back
+  and drop. If runtime reply validation or write-back fails later, that
+  activation fails but promotion is not undone. The host invokes the
+  LiveHiveService promotion callback bound to that load generation, which
+  writes `bindings[nodeId] = sessionId` into `live.json` (repository save plus
+  cache update). Once bound, `sessionMode` is no longer treated as special;
+  explicit binding precedence applies. Subsequent activations, loads and
+  unloads reuse that session like any explicitly bound forager. Project
+  mismatch follows ordinary binding validation (`wrong-project`); the session
+  record's harness is authoritative as with any explicit binding
+  (`instantiateForagers` passes no expected harness context, so the LiveHive
+  path has no wrong-harness check), and there is never silent replacement.
+- Empty rendered prompts, native failure/cancel/unknown outcomes, submit errors
+  and promotion persistence failures do not promote. The loaded node may retain
+  its lazily created session for retry; a reload before success creates a fresh
+  session, leaving the old one unbound/unreferenced until session sweep. If
+  promotion persistence itself fails, that activation fails (its output and
+  write-back are not committed), the lazily created session stays attached for
+  retry, and the next successful native completion retries promotion.
+- A promotion completion from a stale load generation (invalidated by unload,
+  migrate or a newer start) is a silent no-op: it does not write `live.json`
+  and does not fail the old executor's native result, so the late-result path
+  reloads with current session bindings. Late-result reload bindings are
+  computed at reload time from the current instantiated session map, overlaid
+  on the original bindings for lazy bees that never created a session.
 - `GraphBindingStore` and its waxd/ControlServer/GraphHost/instantiateForagers
   wiring are removed. No current flow reads or writes
   `<daemonDir>/graph-bindings.json`; the old file is left untouched on disk
@@ -772,8 +783,11 @@ matches §6.1:
 - Concept budget: `lazy_once` extends the existing fresh binding mode/target;
   it adds no registry, tracker or durable state. Pending promotion is owned by
   the per-load lazy executor target and its host callback and is released with
-  the load; binding truth remains exclusively `live.json` (with the service's
-  in-memory cache mirror), and sessions remain owned by the global registry.
+  the load; a memory-only per-live `LoadGeneration` token owned by
+  LiveHiveService guards unload/migrate/new-load races and is replaced or
+  deleted with the load. Binding truth remains exclusively `live.json` (with
+  the service's in-memory cache mirror), and sessions remain owned by the
+  global registry.
 
 ### 9.3 Busy checks, graph unload and late results
 
@@ -1138,8 +1152,8 @@ Current `field.json` schema v2:
   TTL defaults: **30 min** when Honey is configured (D9, configurable);
   otherwise 0 in current code. Inspect/output do not refresh TTL.
 - `migrate`: current unload/reload replacement described in §9.4, temporary.
-- `live.json`, `field.json`, `scheduler.json`, template files and binding store
-  are individually atomic (same-directory temp file, permission `0600` where
+- `live.json`, `field.json`, `scheduler.json` and template files are
+  individually atomic (same-directory temp file, permission `0600` where
   applicable, fsync, rename; best-effort directory fsync, skipped on Windows).
   They are not a cross-file transaction; crash ordering/consistency is not
   final (§13).

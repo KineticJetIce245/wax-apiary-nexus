@@ -15,7 +15,10 @@ export interface LazyForagerExecutorOptions {
   readonly workspace: Workspace;
   /** Creates the single native conversation on the first checked activation. */
   readonly createConversation: () => Promise<Conversation>;
-  /** Called once after the first successful activation; a rejection fails it. */
+  /**
+   * Called once after the first successful native completion, before runtime
+   * reply validation/write-back. A rejection fails that activation.
+   */
   readonly onFirstCompleted?: (conversation: Conversation) => Promise<void> | void;
 }
 
@@ -26,16 +29,18 @@ export interface LazyForagerExecutorOptions {
  */
 export class LazyForagerExecutor implements ForagerExecutor {
   private inner: WorkspaceForagerExecutor | undefined;
+  private executorPromise: Promise<WorkspaceForagerExecutor> | undefined;
   private conversation: Conversation | undefined;
   private promotionPending: boolean;
   private active = 0;
+  private lastProduced: Value | undefined;
 
   constructor(private readonly options: LazyForagerExecutorOptions) {
     this.promotionPending = options.onFirstCompleted !== undefined;
   }
 
   get lastOutput(): Value | undefined {
-    return this.inner?.lastOutput;
+    return this.lastProduced;
   }
 
   hasPendingExecution(): boolean {
@@ -55,16 +60,27 @@ export class LazyForagerExecutor implements ForagerExecutor {
       const executor = await this.requireExecutor();
       const output = await executor.execute(node, input, context);
       await this.promote(node.id);
+      this.lastProduced = output;
       return output;
     } finally {
       this.active -= 1;
     }
   }
 
-  private async requireExecutor(): Promise<WorkspaceForagerExecutor> {
+  private requireExecutor(): Promise<WorkspaceForagerExecutor> {
     if (this.inner !== undefined) {
-      return this.inner;
+      return Promise.resolve(this.inner);
     }
+    if (this.executorPromise === undefined) {
+      this.executorPromise = this.createExecutor().catch((error: unknown) => {
+        this.executorPromise = undefined;
+        throw error;
+      });
+    }
+    return this.executorPromise;
+  }
+
+  private async createExecutor(): Promise<WorkspaceForagerExecutor> {
     const conversation = await this.options.createConversation();
     this.conversation = conversation;
     const executor = new WorkspaceForagerExecutor({

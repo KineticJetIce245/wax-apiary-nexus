@@ -103,3 +103,54 @@ for (const queue of [false, true]) {
     }
   });
 }
+
+test('late result after unload reloads lazy fresh_once bindings and continues', async (t) => {
+  const env = makeEnv();
+  const graphId = 'late-lazy-once';
+  const honey = HoneyStore.forComposition(mkdtempSync(join(tmpdir(), 'wax-late-lazy-')), 'apiary', graphId);
+  const host = new LiveHiveHost({ registry: env.registry, honeyForGraph: () => honey });
+  const first = { kind: 'forager', config: { connection: 'fake', prompt: 'first {{message}}' } };
+  const second = { kind: 'forager', config: { connection: 'fake', prompt: 'second {{message}}' } };
+  const definition = fastDefinition(graphId, { first, second }, [
+    { id: 'e1', from: 'first', to: 'second' },
+  ]);
+  try {
+    env.adapter.holdSubmissions = true;
+    await host.loadGraph({
+      definition,
+      bindings: {
+        first: { kind: 'fresh', mode: 'lazy_once' },
+        second: { kind: 'fresh', mode: 'lazy_once' },
+      },
+      project: env.project,
+    });
+    assert.deepEqual(env.adapter.createdNativeIds, []);
+    await host.trigger(graphId, 'first', { message: 'one' });
+    await env.adapter.waitForSubmit(1);
+    assert.equal(await host.unload(graphId), true);
+    assert.equal(host.statusOf(graphId), undefined);
+    assert.deepEqual(env.adapter.createdNativeIds, ['native-1']);
+
+    env.adapter.holdSubmissions = false;
+    env.adapter.releaseHeld(1);
+    await waitUntil(
+      () =>
+        host.statusOf(graphId)?.rest === true &&
+        host.outputsOf(graphId).has('first') &&
+        host.outputsOf(graphId).has('second'),
+      'late lazy reload and continuation',
+      5_000,
+    );
+    assert.deepEqual(env.adapter.createdNativeIds, ['native-1', 'native-2']);
+    assert.deepEqual(env.adapter.promptsByNative.get('native-1'), ['first one']);
+    const outputs = host.outputsOf(graphId);
+    assert.deepEqual(outputs.get('first'), { message: 'reply(native-1):first one' });
+    assert.match(
+      JSON.stringify(outputs.get('second')),
+      /reply\(native-2\):second reply\(native-1\):first one/,
+    );
+  } finally {
+    await host.dispose();
+    await env.workspace.stop();
+  }
+});

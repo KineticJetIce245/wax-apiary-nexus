@@ -161,15 +161,21 @@ a queue-capable adapter FIFO-queues. `trigger`/`dispatch` stay delivery-only 202
 handoffs; a refused activation is logged/dropped under the current placeholder
 policy (final error handling TBD). M20c2 implements H1/D20: `fresh_once` load
 creates no session and writes no binding; its first activation lazily creates a
-session with ordinary fresh metadata (empty prompts skip before creation), and
-after the first successful activation completion the session is promoted by
-writing `bindings[nodeId] = sessionId` into `live.json`/cache. It then reuses
-that session across activations, unloads and reloads as an ordinary explicit
-binding with ordinary mismatch errors and no silent replacement. A failed
-first activation does not promote (the loaded node keeps its session for
-retry; reload before success creates fresh and the old session stays
-unreferenced until sweep); a promotion persistence failure fails that
-activation and retries promotion on the next success. Legacy
+session with ordinary fresh metadata (empty prompts skip before creation).
+Promotion happens at the first successful native completion, before runtime
+reply validation/write-back/drop; a later write-back failure does not undo it.
+It writes `bindings[nodeId] = sessionId` into `live.json`/cache, guarded by the
+load generation (a stale generation from unload/migrate/reload is a silent
+no-op and does not fail the old late result), and then reuses that session
+across activations, unloads and reloads as an ordinary explicit binding.
+Project mismatch follows ordinary `wrong-project` validation; the session
+harness stays authoritative as for any explicit binding (no LiveHive
+wrong-harness check), with no silent replacement. Empty prompts and native
+failed/cancelled/unknown outcomes do not promote (the loaded node keeps its
+session for retry; reload before success creates fresh and the old session
+stays unreferenced until sweep); a promotion persistence failure fails that
+activation, commits no output and retries promotion on the next successful
+native completion. Legacy
 `graph-bindings.json` is never read or written and is left untouched on disk;
 the `GraphBindingStore` wiring and class are removed. The following
 approved directions and resolved design details are **not yet implemented**;

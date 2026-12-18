@@ -162,6 +162,9 @@ export class LiveHiveHostLifecycle {
       return this.context.disposePromise;
     }
     this.context.disposed = true;
+    for (const entry of this.context.graphs.list()) {
+      entry.value.promotionGate.active = false;
+    }
     // Stop timers even for a non-Rest graph that dispose cannot unload.
     this.context.schedulers.stopAll();
     this.ownership.clear();
@@ -240,6 +243,7 @@ async function loadGraphLocked(
   context.loading.add(graphId);
   let instantiated: InstantiatedForagers | undefined;
   let schedulerStarted = false;
+  const promotionGate = { active: true };
   try {
     const harnesses = context.registry.harnesses();
     const defaultHarness =
@@ -250,7 +254,7 @@ async function loadGraphLocked(
       registry: context.registry,
       ...(defaultHarness === undefined ? {} : { defaultHarness }),
       project: options.project,
-      ...(options.onFreshOncePromoted === undefined ? {} : { onFreshOncePromoted: options.onFreshOncePromoted }),
+      ...(options.onFreshOncePromoted === undefined ? {} : { onFreshOncePromoted: wrapPromotion(context, promotionGate, options.onFreshOncePromoted) }),
     });
     // A dispose may have started while instantiation was in flight. The
     // graph must not become reachable after the host was disposed.
@@ -259,7 +263,6 @@ async function loadGraphLocked(
       instantiated = undefined;
       throw new LiveHiveHostDisposedError();
     }
-
     // The LiveHive id is known only here, so the host stamps it onto every
     // guard request before the control surface can list it. The expiry hook
     // and the decision itself are unchanged.
@@ -308,6 +311,7 @@ async function loadGraphLocked(
       runtime,
       honey,
       recovery,
+      promotionGate,
       ephemeral: isEphemeral(options),
     };
     // Start the scheduler before the registry load. Its fire callback is
@@ -330,7 +334,6 @@ async function loadGraphLocked(
         ),
     );
     schedulerStarted = true;
-
     const residency =
       options.idleTtlMs === undefined ? {} : { idleTtlMs: options.idleTtlMs };
     try {
@@ -345,7 +348,6 @@ async function loadGraphLocked(
       }
       throw error;
     }
-
     // Ownership has transferred to the registry; a failure after this point
     // must not clean up resources the registry is still serving.
     instantiated = undefined;
@@ -356,6 +358,7 @@ async function loadGraphLocked(
     markLoaded(context, graphId, options.ephemeral);
     return status;
   } catch (error) {
+    promotionGate.active = false;
     if (schedulerStarted) {
       context.schedulers.stop(graphId);
     }
@@ -372,6 +375,19 @@ async function loadGraphLocked(
   } finally {
     context.loading.delete(graphId);
   }
+}
+
+function wrapPromotion(
+  context: LiveHiveHostContext,
+  gate: { active: boolean },
+  callback: (nodeId: NodeId, sessionId: string) => void | Promise<void>,
+): (nodeId: NodeId, sessionId: string) => void | Promise<void> {
+  return (nodeId, sessionId) => {
+    if (gate.active && !context.disposed) {
+      return callback(nodeId, sessionId);
+    }
+    return undefined;
+  };
 }
 
 function runtimeOptionsFor(

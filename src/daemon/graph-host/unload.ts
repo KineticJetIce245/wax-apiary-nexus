@@ -107,6 +107,7 @@ export async function flushAndRelease(
       throw error;
     }
   }
+  live.promotionGate.active = false;
   // The flush succeeded (or there was none); no further scheduled occurrence
   // may target a graph that is about to disappear, and its explicit-session
   // reservations become available to another graph. The snapshot is immediate:

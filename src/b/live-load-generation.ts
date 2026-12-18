@@ -30,13 +30,15 @@ export function installGeneration(
   generations.set(liveId, token);
 }
 
-export function invalidateGeneration(
+/** Deactivate and remove the current service generation, returning it. */
+export function deactivateGeneration(
   generations: Map<string, LoadGeneration>,
   liveId: string,
-): void {
+): LoadGeneration | undefined {
   const token = generations.get(liveId);
   if (token !== undefined) {
     token.active = false;
     generations.delete(liveId);
   }
+  return token;
 }

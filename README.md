@@ -165,9 +165,14 @@ session with ordinary fresh metadata (empty prompts skip before creation).
 Promotion happens at the first successful native completion, before runtime
 reply validation/write-back/drop; a later write-back failure does not undo it.
 It writes `bindings[nodeId] = sessionId` into `live.json`/cache, guarded by the
-load generation (a stale generation from unload/migrate/reload is a silent
-no-op and does not fail the old late result), and then reuses that session
-across activations, unloads and reloads as an ordinary explicit binding.
+per-graph host promotion gate (deactivated on explicit unload, TTL sweep,
+dispose or rollback) and per-live service generation token (deactivated before
+a replacement/new service load or migrate; plain unload keeps it armed so a
+host-internal late-result reload gets a fresh active gate and can promote
+never-triggered lazy bees, while old generations cannot write into newer
+lives). A stale completion is a silent no-op and does not fail the old late
+result. It then reuses that session across activations, unloads and reloads as
+an ordinary explicit binding.
 Project mismatch follows ordinary `wrong-project` validation; the session
 harness stays authoritative as for any explicit binding (no LiveHive
 wrong-harness check), with no silent replacement. Empty prompts and native

@@ -213,16 +213,24 @@ Bee = {
     drop; a later reply-validation/write-back failure does not undo promotion.
     It promotes to an ordinary explicitly bound forager by writing
     `bindings[nodeId] = sessionId` into `live.json` (repository save plus
-    service cache update), guarded by the load generation: a completion from a
-    generation invalidated by unload, migrate or a newer start is a silent
-    no-op (no write; old executor result still succeeds and the late-result
-    path reloads with current session bindings). Once bound, `sessionMode` is
-    not treated specially and explicit-binding precedence applies. Subsequent
-    activations/loads/unloads reuse that session; project mismatch follows
-    ordinary binding validation (`wrong-project`), while the session record's
-    harness is authoritative as with any explicit binding (`instantiateForagers`
-    passes no expected harness context, so the LiveHive path has no
-    wrong-harness check), never silent delete/recreate. Empty prompts, native
+    service cache update), guarded by two memory-only checks: a per-graph host
+    promotion gate deactivated when that graph instance is released (explicit
+    unload, TTL sweep, dispose or rollback), and a per-live service generation
+    token deactivated synchronously before a new load/migrate awaits host load
+    (installed only after successful load). Completions from a released or
+    superseded graph instance are silent no-ops (no write; old executor result
+    still succeeds and the late-result path reloads with current session
+    bindings). Plain service unload deactivates the old graph gate but leaves
+    the service token armed so a host-internal late-result reload arms a fresh
+    graph gate and can promote never-triggered lazy bees; migrate or a newer
+    service load invalidates the old token so old late reloads cannot write
+    into the newer live. Once bound, `sessionMode` is not treated specially
+    and explicit-binding precedence applies. Subsequent activations/loads/
+    unloads reuse that session; project mismatch follows ordinary binding
+    validation (`wrong-project`), while the session record's harness is
+    authoritative as with any explicit binding (`instantiateForagers` passes
+    no expected harness context, so the LiveHive path has no wrong-harness
+    check), never silent delete/recreate. Empty prompts, native
     failed/cancelled/unknown outcomes and submit errors do not promote: the
     loaded node may keep its lazily created session for retry, reload before
     success creates a fresh one, and the old unbound session remains until

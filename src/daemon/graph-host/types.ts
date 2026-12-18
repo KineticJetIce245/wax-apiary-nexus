@@ -260,6 +260,8 @@ export interface LiveGraph {
   readonly honey: HoneyStore | undefined;
   /** What Honey restore could not keep running; absent without a restore. */
   readonly recovery: RecoveryReport | undefined;
+  /** Per-loaded-graph promotion gate; false once this graph instance releases. */
+  readonly promotionGate: { active: boolean };
   /** True for a dispatch graph; it is never persisted or listed as a LiveHive. */
   readonly ephemeral: boolean;
 }

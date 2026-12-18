@@ -157,10 +157,13 @@ ordinary fresh creation is per load. `fresh_once` is lazy: loading creates no
 session and writes no binding. Its first activation lazily creates a session;
 at the first successful native completion (before runtime reply validation and
 write-back) the session is written as an ordinary explicit binding in
-`live.json`, guarded by the load generation so stale completions are silent
-no-ops. After that it is an ordinary explicitly bound forager subject to the
-same reuse and project-check rules as any other. Legacy `graph-bindings.json`
-is never read or written.
+`live.json`, guarded by a per-graph host promotion gate (deactivated on graph
+release, sweep or dispose) and a per-live service generation token (replaced
+before new load/migrate), so stale completions are silent no-ops; host-internal
+late reloads arm a fresh gate under the current service generation. After that
+it is an ordinary explicitly bound forager subject to the same reuse and
+project-check rules as any other. Legacy `graph-bindings.json` is never read
+or written.
 
 Loading whether a graph exists and waiting for a native reply are independent.
 Unloading a graph must not dispose or unsubscribe a forager waiter that is still

@@ -11,7 +11,12 @@ import { SessionRegistry, type SessionRecord } from './session-registry.js';
 import { SessionBindingUnavailableError } from './session-errors.js';
 import type { Conversation, Workspace } from './workspace.js';
 import { WorkspaceForagerExecutor, type ForagerExecutor } from './forager.js';
-import { LazyForagerExecutor, type LazyForagerExecutorOptions } from './lazy-forager.js';
+import { LazyForagerExecutor } from './lazy-forager.js';
+import {
+  freshMetadata,
+  lazyInstantiationTarget,
+  type LazyInstantiationTarget,
+} from './lazy-target.js';
 import { sessionTarget } from './session-target.js';
 
 export { SessionBindingUnavailableError } from './session-errors.js';
@@ -20,7 +25,7 @@ interface InstantiationTarget {
   readonly workspace: Workspace;
   readonly conversation?: Conversation;
   readonly freshConversation?: () => Promise<Conversation>;
-  readonly lazy?: Omit<LazyForagerExecutorOptions, 'workspace'>;
+  readonly lazy?: LazyInstantiationTarget['lazy'];
 }
 
 export interface InstantiateForagersOptions {
@@ -159,7 +164,7 @@ export async function instantiateForagers(
       if (mode === 'lazy_once') {
         targets.set(
           node.id,
-          lazyOnceTarget({
+          lazyInstantiationTarget({
             nodeId: node.id,
             binding,
             harness,
@@ -261,77 +266,6 @@ interface ActivationTargetOptions {
   readonly createdSessionIds: string[];
 }
 
-interface LazyOnceTargetOptions extends ActivationTargetOptions {
-  readonly onPromoted?: (nodeId: NodeId, sessionId: string) => void | Promise<void>;
-}
-
-/**
- * Lazy `fresh_once` target: no session exists at load. The first activation
- * creates one and the target retains it for later activations while loaded.
- */
-function lazyOnceTarget(options: LazyOnceTargetOptions): InstantiationTarget {
-  let conversation: Conversation | undefined;
-  const onPromoted = options.onPromoted;
-  return {
-    workspace: options.workspace,
-    lazy: {
-      createConversation: async () => {
-        if (conversation !== undefined) {
-          return conversation;
-        }
-        conversation = await createLazyConversation(options);
-        return conversation;
-      },
-      ...(onPromoted === undefined
-        ? {}
-        : {
-            onFirstCompleted: async (active: Conversation) => {
-              await onPromoted(options.nodeId, active.id);
-            },
-          }),
-    },
-  };
-}
-
-/** Create one lazy session; discard it best-effort if no conversation exists. */
-async function createLazyConversation(options: LazyOnceTargetOptions): Promise<Conversation> {
-  const created = await options.registry.create(options.project, {
-    ...freshMetadata(options.binding),
-    harness: options.harness,
-  });
-  options.createdSessionIds.push(created.sessionId);
-  try {
-    const conversation = options.workspace.getConversation(created.sessionId);
-    if (conversation === undefined) {
-      throw new SessionBindingUnavailableError(
-        options.nodeId,
-        created.sessionId,
-        'missing-conversation',
-      );
-    }
-    options.sessions.set(options.nodeId, created);
-    return conversation;
-  } catch (error) {
-    await discardCreatedSession(options, created.sessionId);
-    throw error;
-  }
-}
-
-async function discardCreatedSession(
-  options: LazyOnceTargetOptions,
-  sessionId: string,
-): Promise<void> {
-  try {
-    await options.registry.close(sessionId);
-  } catch {
-    return;
-  }
-  const index = options.createdSessionIds.indexOf(sessionId);
-  if (index !== -1) {
-    options.createdSessionIds.splice(index, 1);
-  }
-}
-
 function activationTarget(options: ActivationTargetOptions): InstantiationTarget {
   return {
     workspace: options.workspace,
@@ -366,15 +300,6 @@ function executorFor(target: InstantiationTarget): ForagerExecutor {
       ? {}
       : { freshConversation: target.freshConversation }),
   });
-}
-
-function freshMetadata(binding: Extract<ForagerBinding, { kind: 'fresh' }>): {
-  readonly model?: string;
-  readonly reasoning?: string;
-} {  return {
-    ...(binding.model === undefined ? {} : { model: binding.model }),
-    ...(binding.reasoning === undefined ? {} : { reasoning: binding.reasoning }),
-  };
 }
 
 function resolveFreshHarness(

@@ -770,12 +770,25 @@ matches §6.1:
   promotion persistence itself fails, that activation fails (its output and
   write-back are not committed), the lazily created session stays attached for
   retry, and the next successful native completion retries promotion.
-- A promotion completion from a stale load generation (invalidated by unload,
-  migrate or a newer start) is a silent no-op: it does not write `live.json`
-  and does not fail the old executor's native result, so the late-result path
-  reloads with current session bindings. Late-result reload bindings are
-  computed at reload time from the current instantiated session map, overlaid
-  on the original bindings for lazy bees that never created a session.
+- Superseded promotions are silent no-ops that do not write `live.json` and do
+  not fail the old executor's native result. Every loaded graph instance has a
+  memory-only host promotion gate; releasing that instance (explicit unload,
+  TTL sweep, host dispose or load rollback) deactivates the gate immediately,
+  so an in-flight completion from an evicted/disposed graph cannot call the
+  service promotion callback. LiveHiveService additionally owns a memory-only
+  per-live service generation token: a new load/migrate deactivates the
+  previous token synchronously before awaiting host load (closing the
+  replacement window) and installs the new token only after a successful load,
+  restoring the old token if a failed load leaves the old graph loaded. Plain
+  service unload leaves the service token armed while the host gate
+  deactivates the released graph; a host-internal late-result reload (Honey
+  path) therefore gets a fresh active graph gate with the same armed service
+  callback, so a never-triggered lazy bee can promote on its later activation.
+  After migrate or a newer service load the old token remains inactive, so an
+  old generation's host-internal late reload cannot write into the newer live.
+  Late-result reload bindings are computed at reload time from the current
+  instantiated session map, overlaid on original bindings for lazy bees that
+  never created a session.
 - `GraphBindingStore` and its waxd/ControlServer/GraphHost/instantiateForagers
   wiring are removed. No current flow reads or writes
   `<daemonDir>/graph-bindings.json`; the old file is left untouched on disk
@@ -783,11 +796,12 @@ matches §6.1:
 - Concept budget: `lazy_once` extends the existing fresh binding mode/target;
   it adds no registry, tracker or durable state. Pending promotion is owned by
   the per-load lazy executor target and its host callback and is released with
-  the load; a memory-only per-live `LoadGeneration` token owned by
-  LiveHiveService guards unload/migrate/new-load races and is replaced or
-  deleted with the load. Binding truth remains exclusively `live.json` (with
-  the service's in-memory cache mirror), and sessions remain owned by the
-  global registry.
+  the load; a memory-only per-graph `promotionGate` owned by the host registry
+  (deactivated on release/dispose) and a memory-only per-live `LoadGeneration`
+  token owned by LiveHiveService (replaced/deactivated on new load or migrate,
+  retained across plain unload for internal late reload) guard races. Binding
+  truth remains exclusively `live.json` (with the service's in-memory cache
+  mirror), and sessions remain owned by the global registry.
 
 ### 9.3 Busy checks, graph unload and late results
 

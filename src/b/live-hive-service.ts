@@ -11,8 +11,8 @@ import type { SessionRegistry } from '../session/session-registry.js';
 import type { HoneyStore } from '../storage/honey.js';
 import { DispatchService } from './dispatch-service.js';
 import {
+  deactivateGeneration,
   installGeneration,
-  invalidateGeneration,
   promotionCallback,
   type LoadGeneration,
 } from './live-load-generation.js';
@@ -213,7 +213,6 @@ export class LiveHiveService {
     if (!unloaded) {
       return false;
     }
-    invalidateGeneration(this.generations, id);
     syncBindings(this.repository, id);
     return true;
   }
@@ -249,7 +248,7 @@ export class LiveHiveService {
     if (!unloaded) {
       throw new LiveHiveServiceError('conflict', 'live hive is not unloadable');
     }
-    invalidateGeneration(this.generations, id);
+    deactivateGeneration(this.generations, id);
     try {
       this.repository.saveLive(next);
       this.repository.cacheSet(next);
@@ -277,21 +276,29 @@ export class LiveHiveService {
       this.options.registry,
     );
     const definition = toCompositionDefinition(live);
-    const token: LoadGeneration = { active: false };
-    const status = await this.options.liveHiveHost.loadGraph({
-      definition,
-      bindings: bindingsFor(live, defaults),
-      project: resolvedProject,
-      ...(this.defaultHarness === undefined ? {} : { defaultHarness: this.defaultHarness }),
-      ...(restoreHoney === undefined ? {} : { restoreHoney }),
-      onFreshOncePromoted: promotionCallback(this.repository, live.liveId, token),
-    });
-    token.active = true;
+    const previous = deactivateGeneration(this.generations, live.liveId);
+    const token: LoadGeneration = { active: true };
+    let status: LiveHiveStatus;
+    try {
+      status = await this.options.liveHiveHost.loadGraph({
+        definition,
+        bindings: bindingsFor(live, defaults),
+        project: resolvedProject,
+        ...(this.defaultHarness === undefined ? {} : { defaultHarness: this.defaultHarness }),
+        ...(restoreHoney === undefined ? {} : { restoreHoney }),
+        onFreshOncePromoted: promotionCallback(this.repository, live.liveId, token),
+      });
+    } catch (error) {
+      if (previous !== undefined && this.options.liveHiveHost.statusOf(live.liveId) !== undefined) {
+        previous.active = true;
+        this.generations.set(live.liveId, previous);
+      }
+      throw error;
+    }
     installGeneration(this.generations, live.liveId, token);
     syncBindings(this.repository, live.liveId);
     return status;
   }
-
   private async loadWithoutSnapshot(liveId: string): Promise<LiveHiveStatus> {
     const live = this.repository.readLive(this.repository.pathFor(liveId), liveId);
     this.repository.cacheSet(live);

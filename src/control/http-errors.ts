@@ -1,6 +1,7 @@
 import {
   DispatchConflictError,
   DispatchSessionNotFoundError,
+  DispatchValidationError,
 } from '../b/dispatch-service.js';
 import { LiveHiveServiceError } from '../b/live-hive-service-errors.js';
 import {
@@ -97,7 +98,16 @@ function mapDefinitionError(error: unknown): HttpError | undefined {
     return new HttpError(400, 'bad-request', 'invalid composition definition');
   }
   if (error instanceof BindingValidationError) {
-    return new HttpError(400, 'bad-request', 'invalid graph bindings');
+    const issue = error.issues[0];
+    const missingHarness =
+      issue?.code === 'unknown-harness' &&
+      issue.nodeId !== undefined &&
+      issue.message === `forager '${issue.nodeId}' fresh binding needs an explicit harness`;
+    return new HttpError(
+      400,
+      'bad-request',
+      missingHarness && issue !== undefined ? issue.message : 'invalid graph bindings',
+    );
   }
   if (error instanceof ProjectDirectoryError) {
     return new HttpError(400, 'bad-request', 'invalid project directory');
@@ -177,6 +187,9 @@ function mapReceptorError(error: unknown): HttpError | undefined {
 function mapSessionAndDispatchError(error: unknown): HttpError | undefined {
   if (error instanceof ConversationBusyError || error instanceof SessionBusyError) {
     return new HttpError(409, 'session-busy', 'session is busy');
+  }
+  if (error instanceof DispatchValidationError) {
+    return new HttpError(400, 'bad-request', error.message);
   }
   if (error instanceof DispatchSessionNotFoundError) {
     return new HttpError(404, 'not-found', 'dispatch session is not registered');

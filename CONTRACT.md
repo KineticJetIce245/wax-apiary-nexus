@@ -549,13 +549,16 @@ Beeline = { beelineId, fromBee, toBee,
 - Idle TTL default 30 min with Honey (configurable) may snapshot/release even
   with active/hover/open gather; pending guard blocks. Inspect/output do not
   refresh TTL.
-- `dispatch` is an ephemeral graph: current fixed one-bee graph returns 202
-  `{ok:true}`, never output/session id/run id, not persisted/catalogued,
-  released at Rest. **Planned (M20), C5/C5e:** arbitrary node/graph created on
-  the fly; typed missing-session errors instead of TypeError 500; ephemeral
-  marked only; not externally addressable through any public surface;
-  scheduler allowed; destroyed at Rest and no future scheduled delivery;
-  ownerless reply receiver planned for unowned results. Details TBD.
+- `dispatch` is an ephemeral graph (M20c3 decided C5/C5e parts implemented):
+  current fixed one-bee graph returns 202 `{ok:true}`, never output/run id,
+  not persisted/catalogued. Validation before handoff is typed `400
+  bad-request` (missing session choice/project or ambiguous fresh harness,
+  empty/whitespace string input); post-handoff activation failures stay under
+  the error+drop placeholder. Ephemeral is marked only, not externally
+  addressable through any public surface even with a known id, and is destroyed
+  at Rest with no future scheduled delivery (scheduler allowed; `at` unfired
+  and any `every` count as future). **Planned/TBD:** arbitrary node/graph
+  created on the fly; ownerless reply receiver for unowned results.
 
 ## 7. Save, load, unload and persistence
 
@@ -671,7 +674,8 @@ GET  /health                    health metadata
 - **Temporary input surface (H9):** trigger/answer/dispatch input string is
   packaged `{ message }`, JSON object used as Value as-is, other root 400
   `bad-request`. Trigger/answer allow empty string; dispatch rejects blank
-  string. This mapping is a replaceable surface default, not core contract.
+  string in HTTP and service validation. This mapping is a replaceable surface
+  default, not core contract.
   Project shape `{ id, directory }`. Detailed field shapes in DESIGN-DETAILS
   §11.
 - **trigger** delivery-only, appends one Pheromone, returns 202 `{ok:true}` and
@@ -694,16 +698,36 @@ GET  /health                    health metadata
 - Guards endpoints cover WAX/ACP approvals; legacy Graph approval
   pass-through absent. Guard decision single-use; expired 409 `guard-expired`,
   already settled 409 `conflict`, unknown 404. `404`/`409` mapping otherwise.
-- Dispatch endpoint current 202 `{ok:true}`, no output/session id. Current
-  missing session params can surface 500 due uncoded TypeError; **Planned M20
-  C5** replaces dispatch and returns typed missing-binding errors. Non-queue
-  busy is refused at submission inside the detached activation; dispatch still
-  returns 202 and the refused activation is logged/dropped under the current
-  placeholder. 409 `session-busy` applies only on synchronous surfaces. No
-  dispatch timeout; ephemeral cleanup at Rest with host wait. Ephemeral
-  external addressability prohibition planned C5e.
+- Dispatch endpoint returns `202 {ok:true}` as a delivery with no output,
+  session id or run/trace id. Validation before handoff returns typed `400
+  bad-request` (never 500): missing session choice (`sessionParams` and
+  `sessionId` both absent) is `forager 'bee' has no session binding`; fresh
+  missing project is `dispatch needs a project for a fresh session`; ambiguous
+  multi-harness fresh dispatch without explicit harness surfaces
+  `forager 'bee' fresh binding needs an explicit harness`; empty and
+  whitespace-only string input is rejected in HTTP and service validation.
+  Single-harness fresh default resolution is preserved; other object/root
+  validation stays 400. Non-queue busy is refused at submission inside the
+  detached activation; dispatch still returns 202 and the refused activation
+  is logged/dropped under the current placeholder (409 `session-busy` applies
+  only on synchronous surfaces). No dispatch timeout.
+- Ephemeral dispatch graphs are marked `ephemeral`, never persisted as a
+  LiveHive and never create catalog/Honey/`live.json` entries. They are
+  unaddressable from every public surface even when the `dispatch-<uuid>` id is
+  known: public live trigger/answer/save/unload/load/new/instantiate/migrate,
+  read inspect/output and list, HTTP and CLI treat them as `404 not-found`/not
+  listed (CLI exit 1 with `code=not-found`); host-internal trigger/answer/
+  statusOf/bindingsOf/outputsOf/unload remain available to DispatchService and
+  late results. Schedules may target an ephemeral graph; it is released only
+  at Rest with no future scheduled trigger (`at` unfired counts as future,
+  `every` always has a future occurrence, no scheduler/empty triggers has
+  none). Normal graph Rest/Honey behavior is unchanged. Arbitrary on-the-fly
+  graph/node dispatch and the ownerless reply receiver remain TBD.
 - Error responses `{ ok:false, code, error, ...metadata }`; common codes in
   DESIGN-DETAILS §11.4. Sanitized 500 never includes native/prompt/output text.
+  `DispatchValidationError` maps 400 `bad-request` with its safe business
+  message; `DispatchSessionNotFoundError` 404 `not-found`;
+  `DispatchConflictError` 409 `conflict`.
 - HTTP limits: default request body 1 MiB; path/id/token limits approved D19b.
 - `POST /lives/trigger`/`answer` lazy-load whenever `live.json` exists (H10,
   implemented M20a3) as above. `migrate` is topology replacement only.
@@ -743,6 +767,9 @@ wax session list|close <sessionId>|sweep
   free JSON. Delivery commands report only acceptance (`accepted` or `{ok:true}`
   with `--json`), never output/run/trace id. No `wax wake`, `wax live wake`,
   `wax queue`, `wax run`, etc.; removed commands exit 2 with no aliases.
+- Ephemeral dispatch graphs are unaddressable from `wax live`, `wax trigger`
+  and `wax answer`: a known `dispatch-<uuid>` id behaves as an unknown live
+  (HTTP 404 `not-found`, CLI exit 1) and never appears in `wax live list`.
 
 ## 10. Invariants
 
@@ -774,4 +801,5 @@ wax session list|close <sessionId>|sweep
     makes memory authoritative and save/unload overwrite disk according to the
     persistence rules.
 12. No `runId`/`traceId`/`runs` API or RunStore; removed APIs stay deleted.
-    Dispatch is ephemeral, not persisted; no LiveHive copy command.
+    Dispatch is ephemeral, not persisted and not externally addressable; no
+    LiveHive copy command.

@@ -115,10 +115,10 @@ export interface LoadGraphOptions {
     sessionId: string,
   ) => void | Promise<void>;
   /**
-   * A dispatch graph: one request creates it, runs it and unloads it. It is a
-   * normal loaded graph for trigger/output/unload, but the host never creates
-   * a Honey store, catalog entry or `lives/` file for it. The caller must still
-   * unload it; it is not a persistent LiveHive.
+   * A dispatch graph: one request creates it, runs it and unloads it. It is
+   * never persisted or catalogued and is unaddressable from public LiveHive
+   * surfaces; the host keeps internal operations for DispatchService and late
+   * results. It is released once at Rest with no future scheduled trigger.
    */
   readonly ephemeral?: boolean;
 }

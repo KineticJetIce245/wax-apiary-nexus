@@ -57,7 +57,9 @@ execution registry, run record or per-request identifier.
   field and scheduler state. Last outputs are memory-only. There is no run
   history store.
 - **Dispatch** creates an ephemeral graph for on-demand work. It never returns
-  model output or a run handle; ephemeral graphs are not saved as LiveHives.
+  model output or a run handle; ephemeral graphs are not saved as LiveHives,
+  are unaddressable from public/HTTP/CLI surfaces, and are released at Rest
+  once no future scheduled trigger remains.
 
 Exact rules, defaults, schemas, status markers and open questions are in
 [DESIGN-DETAILS.md](DESIGN-DETAILS.md). The high-level design is
@@ -110,7 +112,11 @@ GET  /health                    health metadata
 return no output, run id or trace id. Observation uses `inspect`, `output` and
 the LiveHive's state, not a per-request result route. There is no queue-status
 or run-history route. Inputs as strings or JSON objects are a temporary surface
-convention, not the core object contract.
+convention, not the core object contract. Dispatch validation failures (missing
+session choice or fresh project, ambiguous fresh harness, empty or
+whitespace-only string input) are typed `400 bad-request` rejections before
+handoff; after a `202` acceptance, activation failures remain under the current
+error+drop placeholder.
 
 ## Current state and known gaps
 
@@ -182,14 +188,27 @@ stays unreferenced until sweep); a promotion persistence failure fails that
 activation, commits no output and retries promotion on the next successful
 native completion. Legacy
 `graph-bindings.json` is never read or written and is left untouched on disk;
-the `GraphBindingStore` wiring and class are removed. The following
+the `GraphBindingStore` wiring and class are removed. M20c3 implements the
+decided C5 business-error and C5e (1)(3) parts: dispatch validation rejects
+missing session choice (`forager 'bee' has no session binding`), fresh missing
+project, ambiguous multi-harness fresh missing explicit harness
+(`forager 'bee' fresh binding needs an explicit harness`), and empty or
+whitespace-only string input as typed `400 bad-request` before handoff, while a
+single-harness default still resolves. An accepted dispatch still acknowledges
+`202 { ok: true }` with no output or run id. Ephemeral graphs are marked and
+queried through the host's explicit `isEphemeral` capability: public
+trigger/answer/save/unload/load/new/instantiate/migrate, read inspect/output and
+list, HTTP and CLI treat a known `dispatch-<uuid>` id as not-found/not listed,
+and no live.json, catalog or Honey entry is created. Schedules may target an
+ephemeral graph; destruction waits until the graph is at Rest with no future
+scheduled trigger (`at` unfired counts as future, `every` always counts), while
+normal graph Rest/Honey behavior is unchanged. The following
 approved directions and resolved design details are **not yet implemented**;
 DESIGN-DETAILS records their exact status and planned slice where assigned:
 
 - decoupling graph unload from in-flight native waits (H2b/H3/H4
   late-result/unload redesign remains TBD);
-- arbitrary ephemeral dispatch graphs, typed missing-session errors, guaranteed
-  non-addressability, Rest-plus-no-future cleanup and an ownerless reply
+- arbitrary on-the-fly ephemeral graph/node dispatch and an ownerless reply
   receiver;
 - the approved observability wiring, log file, counters and query surface;
 - Honey layout under `lives/<liveId>/honey/...` with migration of existing

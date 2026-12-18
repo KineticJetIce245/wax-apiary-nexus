@@ -184,6 +184,9 @@ export function parseDispatchBody(payload: Record<string, unknown> | undefined):
     'dispatch request',
   );
   const input = parseInput(body['input'], false);
+  if (typeof input === 'string' && input.trim() === '') {
+    throw new HttpError(400, 'bad-request', 'input must be a non-empty string');
+  }
   const sessionParams = body['sessionParams'] === undefined
     ? undefined
     : parseParams(body['sessionParams']);

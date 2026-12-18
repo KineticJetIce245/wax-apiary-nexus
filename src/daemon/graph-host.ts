@@ -80,6 +80,11 @@ export class LiveHiveHost {
     return this.read.statusOf(graphId);
   }
 
+  /** Whether a currently loaded graph is a transient dispatch graph. */
+  isEphemeral(graphId: LiveHiveId): boolean {
+    return this.read.isEphemeral(graphId);
+  }
+
   /** Read-only catalog snapshot. */
   catalogEntries(): readonly LiveHiveCatalogEntry[] {
     return this.read.catalogEntries();

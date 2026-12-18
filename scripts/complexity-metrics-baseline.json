@@ -203,8 +203,8 @@
       "parameters": 2
     },
     "src/daemon/graph-host.ts::class LiveHiveHost": {
-      "bodyLines": 82,
-      "publicMethods": 13,
+      "bodyLines": 87,
+      "publicMethods": 14,
       "constructorDependencies": 1
     },
     "src/daemon/graph-host/context.ts::constructor LiveHiveHostContext": {

@@ -62,6 +62,14 @@ export class DispatchConflictError extends DispatchError {
   }
 }
 
+/** A dispatch request rejected before any graph is loaded (400 bad-request). */
+export class DispatchValidationError extends DispatchError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'DispatchValidationError';
+  }
+}
+
 interface DispatchTarget {
   readonly bindings: GraphBindings;
   readonly project: Project;
@@ -102,12 +110,16 @@ export class DispatchService {
       throw new TypeError('DispatchOptions are required');
     }
     const value = dispatchValue(input);
-    const params =
-      options.sessionParams === undefined
-        ? undefined
-        : parseSessionParams(options.sessionParams, 'sessionParams');
+    let params: SessionParams | undefined;
+    if (options.sessionParams !== undefined) {
+      try {
+        params = parseSessionParams(options.sessionParams, 'sessionParams');
+      } catch {
+        throw new DispatchValidationError('invalid sessionParams');
+      }
+    }
     if (params === undefined && options.sessionId === undefined) {
-      throw new TypeError('dispatch requires sessionParams or sessionId');
+      throw new DispatchValidationError(`forager '${BEE_ID}' has no session binding`);
     }
     await this.runEphemeral(value, this.resolveTarget(params, options));
   }
@@ -153,11 +165,11 @@ export class DispatchService {
     options: DispatchOptions,
   ): DispatchTarget {
     if (params === undefined) {
-      throw new TypeError('dispatch requires sessionParams or sessionId');
+      throw new DispatchValidationError(`forager '${BEE_ID}' has no session binding`);
     }
     const project = options.project ?? this.defaultProject;
     if (project === undefined) {
-      throw new DispatchError('dispatch needs a project for a fresh session');
+      throw new DispatchValidationError('dispatch needs a project for a fresh session');
     }
     const fresh: ForagerBinding = {
       kind: 'fresh',
@@ -228,14 +240,14 @@ function buildDispatchDefinition(graphId: string): CompositionDefinition {
 function dispatchValue(input: string | Value): Value {
   if (typeof input === 'string') {
     if (input.trim() === '') {
-      throw new TypeError('dispatch input must be a non-empty string');
+      throw new DispatchValidationError('dispatch input must be a non-empty string');
     }
     return { message: input };
   }
   try {
     assertValue(input, 'dispatch input');
   } catch (error) {
-    throw new TypeError(
+    throw new DispatchValidationError(
       error instanceof Error ? error.message : 'dispatch input must be a JSON object',
     );
   }

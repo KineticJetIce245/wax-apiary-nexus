@@ -8,11 +8,13 @@ import {
   DispatchConflictError,
   DispatchService,
   DispatchSessionNotFoundError,
+  DispatchValidationError,
 } from '../src/b/dispatch-service.js';
 import { LiveHiveHost } from '../src/daemon/graph-host.js';
 import type { LiveHiveStatus, LoadGraphOptions } from '../src/daemon/graph-host.js';
 import { LiveHiveCatalog } from '../src/daemon/live-hive-catalog.js';
 import type { Project } from '../src/project/kernel.js';
+import { BindingValidationError } from '../src/session/instantiate-foragers.js';
 import { SessionRegistry } from '../src/session/session-registry.js';
 import { Workspace } from '../src/session/workspace.js';
 import { HoneyStore } from '../src/storage/honey.js';
@@ -242,12 +244,66 @@ test('dispatch reports an unknown explicit session without creating one', async 
   assert.equal(harness.adapter.prompts.length, 0);
 });
 
-test('dispatch requires input and one session choice; fresh needs a project', async (t) => {
+test('dispatch rejects empty or whitespace input, missing session choice and missing project as typed business errors', async (t) => {
   const harness = setup(t, {}, false);
-  await assert.rejects(harness.service.dispatch('', { sessionParams: {} }), TypeError);
-  await assert.rejects(harness.service.dispatch('x', {}), TypeError);
-  await assert.rejects(harness.service.dispatch('x', { sessionParams: {} }), /needs a project/);
+  for (const input of ['', '   ', '\t\n']) {
+    await assert.rejects(
+      harness.service.dispatch(input, { sessionParams: {} }),
+      (error: unknown) => {
+        assert.ok(error instanceof DispatchValidationError);
+        assert.equal(error.message, 'dispatch input must be a non-empty string');
+        return true;
+      },
+    );
+  }
+  await assert.rejects(harness.service.dispatch('x', {}), (error: unknown) => {
+    assert.ok(error instanceof DispatchValidationError);
+    assert.equal(error.message, "forager 'bee' has no session binding");
+    return true;
+  });
+  await assert.rejects(
+    harness.service.dispatch('x', { sessionParams: {} }),
+    (error: unknown) => {
+      assert.ok(error instanceof DispatchValidationError);
+      assert.equal(error.message, 'dispatch needs a project for a fresh session');
+      return true;
+    },
+  );
   assert.equal(harness.adapter.prompts.length, 0);
+});
+
+test('dispatch fresh without an explicit harness in a multi-harness registry reports binding validation', async (t) => {
+  const firstWorkspace = new Workspace(new FakeAdapter());
+  const secondWorkspace = new Workspace(new FakeAdapter());
+  const registry = new SessionRegistry({
+    workspaces: new Map([['first', firstWorkspace], ['second', secondWorkspace]]),
+  });
+  const host = new RecordingGraphHost({ registry });
+  t.after(async () => {
+    await host.dispose();
+    await firstWorkspace.stop();
+    await secondWorkspace.stop();
+  });
+  const project: Project = {
+    id: 'multi-project',
+    directory: mkdtempSync(join(tmpdir(), 'wax-dispatch-multi-')),
+  };
+  const service = new DispatchService({ registry, liveHiveHost: host, defaultProject: project });
+
+  await assert.rejects(
+    service.dispatch('x', { sessionParams: {} }),
+    (error: unknown) => {
+      assert.ok(error instanceof BindingValidationError);
+      assert.equal(
+        error.issues[0]?.message,
+        "forager 'bee' fresh binding needs an explicit harness",
+      );
+      return true;
+    },
+  );
+  assert.equal(host.loadedIds.length, 1);
+  assert.equal(host.statusOf(host.loadedIds[0] ?? ''), undefined);
+  assert.equal(registry.list().length, 0);
 });
 
 test('dispatch can use a per-call project and never reads the model output', async (t) => {

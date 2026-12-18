@@ -2,7 +2,10 @@ import type { LiveHiveStatus } from '../daemon/graph-host.js';
 import type { LiveHiveCatalogEntry } from '../daemon/live-hive-catalog.js';
 import type { LiveHiveHost } from '../daemon/graph-host.js';
 import type { LiveHiveRepository } from './live-hive-repository.js';
-import { LiveHiveServiceError } from './live-hive-service-errors.js';
+import {
+  LiveHiveNotFoundError,
+  LiveHiveServiceError,
+} from './live-hive-service-errors.js';
 
 export interface LiveHiveSummary {
   readonly liveId: string;
@@ -48,23 +51,29 @@ export class LiveHiveReadService {
       ...catalog.keys(),
       ...this.repository.listLiveIds(),
     ]);
-    return [...ids].sort().map((liveId) => {
-      const status = statuses.get(liveId);
-      const entry = catalog.get(liveId);
-      const state: LiveHiveSummary['state'] = status !== undefined
-        ? 'loaded'
-        : (entry?.state ?? 'unloaded');
-      return {
-        liveId,
-        state,
-        ...(status === undefined ? {} : { status }),
-        ...(entry === undefined ? {} : { catalog: entry }),
-      };
-    });
+    return [...ids]
+      .sort()
+      .filter((liveId) => !this.liveHiveHost.isEphemeral(liveId))
+      .map((liveId) => {
+        const status = statuses.get(liveId);
+        const entry = catalog.get(liveId);
+        const state: LiveHiveSummary['state'] = status !== undefined
+          ? 'loaded'
+          : (entry?.state ?? 'unloaded');
+        return {
+          liveId,
+          state,
+          ...(status === undefined ? {} : { status }),
+          ...(entry === undefined ? {} : { catalog: entry }),
+        };
+      });
   }
 
   inspect(liveId: string): LiveHiveInspectResult {
     const id = this.repository.requireLiveId(liveId);
+    if (this.liveHiveHost.isEphemeral(id)) {
+      throw new LiveHiveNotFoundError(id);
+    }
     const status = this.liveHiveHost.statusOf(id);
     const catalog = this.liveHiveHost.catalogEntries().find((entry) => entry.liveId === id);
     if (status === undefined && catalog === undefined && !this.repository.cached(id)) {
@@ -88,6 +97,9 @@ export class LiveHiveReadService {
    */
   output(liveId: string): LiveHiveOutputResult {
     const id = this.repository.requireLiveId(liveId);
+    if (this.liveHiveHost.isEphemeral(id)) {
+      throw new LiveHiveServiceError('not-found', 'live hive is not loaded');
+    }
     if (this.liveHiveHost.statusOf(id) === undefined) {
       throw new LiveHiveServiceError('not-found', 'live hive is not loaded');
     }

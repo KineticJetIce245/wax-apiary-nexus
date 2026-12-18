@@ -90,7 +90,7 @@ export class LiveHiveService {
 
   /** Create a new LiveHive from an inline object, then load it. */
   async new(live: LiveHive, project?: Project): Promise<LiveHiveOperationResult> {
-    const parsed = this.repository.parseLive(live);
+    const parsed = parseAddressableLive(this.repository, this.options.liveHiveHost, live);
     this.repository.saveLive(parsed);
     this.repository.cacheSet(parsed);
     try {
@@ -111,7 +111,7 @@ export class LiveHiveService {
     source?: string | LiveHive,
     project?: Project,
   ): Promise<LiveHiveOperationResult> {
-    const id = this.repository.requireLiveId(liveId);
+    const id = addressableId(this.repository, this.options.liveHiveHost, liveId);
     let live: LiveHive;
     if (typeof source === 'object' && source !== null) {
       live = this.repository.parseLive(source);
@@ -141,8 +141,8 @@ export class LiveHiveService {
     overrides: LiveHiveOverrides = {},
     project?: Project,
   ): Promise<LiveHiveOperationResult> {
+    const id = addressableId(this.repository, this.options.liveHiveHost, liveId);
     const template = this.repository.loadTemplate(templateId);
-    const id = this.repository.requireLiveId(liveId);
     const defaults = gatherDefaults(template, overrides);
     const live: LiveHive = {
       schemaVersion: 1,
@@ -170,7 +170,7 @@ export class LiveHiveService {
    * by the harness adapter, not by this method.
    */
   async trigger(liveId: string, beeId: string, input: string | Value): Promise<void> {
-    this.repository.requireLiveId(liveId);
+    addressableId(this.repository, this.options.liveHiveHost, liveId);
     await ensureLoaded(
       this.options.liveHiveHost,
       this.repository,
@@ -187,7 +187,7 @@ export class LiveHiveService {
     input: string | Value,
     token?: string,
   ): Promise<void> {
-    this.repository.requireLiveId(liveId);
+    addressableId(this.repository, this.options.liveHiveHost, liveId);
     await ensureLoaded(
       this.options.liveHiveHost,
       this.repository,
@@ -200,7 +200,7 @@ export class LiveHiveService {
 
   /** Flush Honey/scheduler and write live.json without releasing the graph. */
   async save(liveId: string): Promise<LiveHiveStatus> {
-    const id = this.repository.requireLiveId(liveId);
+    const id = addressableId(this.repository, this.options.liveHiveHost, liveId);
     const status = await this.options.liveHiveHost.save(id);
     syncBindings(this.repository, id);
     return status;
@@ -208,7 +208,7 @@ export class LiveHiveService {
 
   /** LiveHiveHost unload (which flushes Honey), then write live.json. */
   async unload(liveId: string): Promise<boolean> {
-    const id = this.repository.requireLiveId(liveId);
+    const id = addressableId(this.repository, this.options.liveHiveHost, liveId);
     const unloaded = await this.options.liveHiveHost.unload(id);
     if (!unloaded) {
       return false;
@@ -235,7 +235,7 @@ export class LiveHiveService {
     nextHive: LiveHive,
     project?: Project,
   ): Promise<LiveHiveOperationResult> {
-    const id = this.repository.requireLiveId(liveId);
+    const id = addressableId(this.repository, this.options.liveHiveHost, liveId);
     const next = this.repository.parseLive(nextHive);
     if (next.liveId !== id) {
       throw new LiveHiveServiceError('invalid', 'liveId does not match the migrated hive');
@@ -484,4 +484,16 @@ function packageInput(input: string | Value): Value {
     );
   }
   return input;
+}
+
+function addressableId(repo: LiveHiveRepository, host: LiveHiveHost, liveId: string): string {
+  const id = repo.requireLiveId(liveId);
+  if (host.isEphemeral(id)) throw new LiveHiveServiceError('not-found', `live hive is not loaded: ${id}`);
+  return id;
+}
+
+function parseAddressableLive(repo: LiveHiveRepository, host: LiveHiveHost, live: LiveHive): LiveHive {
+  const parsed = repo.parseLive(live);
+  addressableId(repo, host, parsed.liveId);
+  return parsed;
 }

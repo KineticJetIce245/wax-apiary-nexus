@@ -729,6 +729,18 @@ matches §6.1:
   `dispatch` remain delivery-only `202` handoffs; a refused activation is
   logged/dropped under the current error+drop placeholder, and final error
   handling remains TBD.
+- Dispatch validation is rejected before any graph handoff (M20c3, C5
+  business-error part): missing session choice (`sessionParams` and `sessionId`
+  both absent) is a typed `DispatchValidationError` with message
+  `forager 'bee' has no session binding`; a fresh dispatch without a project
+  is typed `dispatch needs a project for a fresh session`; empty or
+  whitespace-only string input is rejected in HTTP and service validation.
+  These map to `400 bad-request` on HTTP (never 500). Ambiguous/multi-harness
+  fresh dispatch without an explicit harness surfaces the existing
+  `BindingValidationError` issue `forager 'bee' fresh binding needs an explicit
+  harness` as `400 bad-request`, while a single-harness default still resolves.
+  Dispatch `202 { ok:true }` stays delivery-only with no output/run id; after
+  handoff a refused activation remains under the error+drop placeholder.
 - `Workspace.replace` waits **10 s** by default for a cancelled execution to
   settle (existing behavior with owner constraint). Other session lifecycle
   details are in the adapter/session modules.
@@ -843,22 +855,27 @@ change contract.
 
 ## 10. Dispatch and ephemeral graphs
 
-Final approved direction (C5/C5e, Planned):
+Final approved direction (C5/C5e; typed validation, non-addressability and
+Rest/no-future cleanup implemented M20c3; arbitrary graph dispatch and ownerless
+receiver remain TBD):
 
 - Dispatch is redesigned around arbitrary nodes/graphs created on the fly, not
   a hard-coded single-forager graph. Any appropriate Bee kind/configuration may
-  be dispatched.
+  be dispatched. (TBD)
 - Missing session choice is a typed business/binding error, not `TypeError` /
-  500. Examples of the desired typed messages:
+  500. Implemented typed messages (M20c3):
   `forager '<id>' has no session binding` and
   `fresh binding needs an explicit harness`.
 - Ephemeral graphs are marked `ephemeral`; no new silent state is added.
   - They must be unaddressable from every external surface: public trigger,
-    answer, inspect, output, list and CLI must not reach them even if an id is
-    known or inferred. Merely hiding a generated id is insufficient.
+    answer, inspect, output, save, unload, load/migrate, list and CLI/HTTP must
+    not reach them even if an id is known or inferred. Merely hiding a generated
+    id is insufficient. (Implemented M20c3.)
   - Schedulers may target an ephemeral graph (for example a delayed trigger).
   - Destruction condition: the graph is at Rest **and** has no future scheduled
-    delivery. If a future schedule remains, it stays alive until then.
+    delivery (`at` unfired counts as future; `every` always has a future
+    occurrence; no scheduler/empty triggers has none). If a future schedule
+    remains, it stays alive until then. (Implemented M20c3.)
 - Results with no owning caller use a dedicated ownerless reply receiver, also
   usable by other ownerless result paths. Receiver design and integration are
   deferred (`TBD`).
@@ -866,12 +883,38 @@ Final approved direction (C5/C5e, Planned):
   never creates a persisted LiveHive, catalog entry, Honey file, `runId` or
   `traceId`.
 
-Current implementation (not final): creates an ephemeral single-forager graph
-with internal bee id `bee`, prompt `{{message}}`; accepts either
-`sessionParams` or existing `sessionId` (conflict checks for existing); fresh
-needs a project; missing both throws `TypeError` -> 500; one-bee graph released
-through Rest observation with host wait bound; not persisted and hidden from
-list/catalog, but still an ordinary in-memory graph addressed by generated id.
+Current implementation (M20c3 slice; full C5/C5e redesign still TBD):
+
+- Creates an ephemeral single-forager graph with internal bee id `bee`, prompt
+  `{{message}}`; accepts either `sessionParams` or existing `sessionId`
+  (conflict checks for existing). Fresh sessions need a project and, in a
+  multi-harness registry, an explicit harness; a single-harness registry still
+  resolves its only harness. Validation failures before load are typed `400
+  bad-request`: missing session choice (`forager 'bee' has no session
+  binding`), missing project for fresh (`dispatch needs a project for a fresh
+  session`), ambiguous multi-harness missing explicit harness (`forager 'bee'
+  fresh binding needs an explicit harness` via `BindingValidationError`), and
+  empty/whitespace-only string input in both HTTP and service validation.
+  Invalid object/other-root input stays `400 bad-request`. An accepted dispatch
+  returns `202 {ok:true}` with no output or run id; activation failures after
+  handoff still follow the current error+drop placeholder.
+- The host owns an explicit `isEphemeral(graphId)` capability. Public
+  `LiveHiveService` operations by id (`trigger`, `answer`, `save`, `unload`,
+  `load`, `new`, `instantiate`, `migrate`) and `LiveHiveReadService`
+  `inspect`/`output` treat an ephemeral id as `not-found` (HTTP 404, CLI exit 1
+  with `code=not-found`); `list` excludes it and no `live.json`, catalog entry
+  or Honey file is created. Host-internal `trigger`/`answer`/`statusOf`/
+  `bindingsOf`/`outputsOf`/`unload` still serve `DispatchService` and the
+  late-result path.
+- Release is observed at Rest and requires the scheduler to report no future
+  occurrence (`SchedulerService.hasFuture`): a future `at` keeps the ephemeral
+  graph loaded while resting until it fires and the graph returns Rest; an
+  `every` trigger always has a future occurrence so the graph stays loaded; a
+  graph without schedules releases at Rest as before. Unload stops the
+  scheduler through the existing host unload path; normal graphs keep their
+  Rest/Honey behavior.
+- Arbitrary on-the-fly graph/node dispatch and the ownerless reply receiver are
+  still TODO/TBD.
 
 ## 11. Public messages, API and CLI shapes
 
@@ -889,7 +932,8 @@ list/catalog, but still an ordinary in-memory graph addressed by generated id.
   contract and must remain easy to replace/decouple. Current mapping:
   - input string -> `{ message: string }`; object -> same object as Value
     (not stringified; nested fields stay fields).
-  - trigger/answer allow empty string; dispatch rejects empty/whitespace string.
+  - trigger/answer allow empty string; dispatch rejects empty/whitespace string
+    in HTTP and service validation.
   - any other root (array, number, boolean, null) is 400 `bad-request` for
     HTTP input; invalid JSON root or invalid CLI JSON exits 2.
   - CLI `--input-json` and `--input-file` are mutually exclusive and cannot mix
@@ -948,7 +992,7 @@ POST /templates
 
 POST /dispatch
   body: { input, sessionParams?, sessionId?, project? }
-  ok:   202 { ok: true }                    // current shape; C5 redesign planned
+  ok:   202 { ok: true }                    // delivery; typed 400 before handoff
 
 GET /guards
   ok: { ok: true, guards: [PendingGuardSummary] }
@@ -1023,7 +1067,7 @@ HTTP errors use `{ ok: false, code, error, ...metadata }`. Known mappings:
 
 | status | code | when / extra fields |
 | --- | --- | --- |
-| 400 | `bad-request` | invalid JSON/body/field/root, invalid live/template/params, invalid composition/bindings/project, invalid answer node |
+| 400 | `bad-request` | invalid JSON/body/field/root, invalid live/template/params, invalid composition/bindings/project, invalid answer node, dispatch validation (missing session/project, ambiguous fresh harness, empty/whitespace string input) |
 | 401 | `unauthorized` | missing/invalid bearer token |
 | 404 | `not-found` | unknown route/live/session/guard, output of unloaded live |
 | 405 | `method-not-allowed` | wrong method for route (allow header) |
@@ -1040,7 +1084,11 @@ HTTP errors use `{ ok: false, code, error, ...metadata }`. Known mappings:
 | 500 | `internal` | unknown/internal fault; message sanitized, no prompt/output/token |
 
 `DispatchSessionNotFoundError` maps 404; `DispatchConflictError` 409 conflict;
-unknown answer node/not-user 400; no hover/token mismatch 409 conflict. A
+`DispatchValidationError` maps 400 `bad-request` with its safe business
+message; `BindingValidationError` maps 400 `bad-request` (the missing
+explicit-harness issue surfaces its deterministic message, other binding issues
+stay generic). An ephemeral graph id is `404 not-found` on public live routes.
+Unknown answer node/not-user 400; no hover/token mismatch 409 conflict. A
 legacy Honey error is returned without path. Forager failed/unknown -> 500
 `sanitized internal`, never a native message. Run ids never appear.
 
@@ -1198,6 +1246,8 @@ are explicitly deferred or **TBD**, not final guarantees:
 - Observability destinations/query surfaces beyond approved direction (§14).
 - Guard later changes for error handling; late-result retry/unload ownership
   (H3/H4/H2b); topology in-place migration (H11).
+- Dispatch arbitrary graph/node construction and the ownerless reply receiver
+  (C5/C5e remainder).
 
 ### 13.2 Temporary current policy: error + drop
 
@@ -1232,6 +1282,12 @@ Until replaced:
    cannot be completed by a new process; it stays active until a later
    delivery or operator action. This is a temporary recovery limitation, not
    final semantics.
+9. Dispatch validation before handoff is a typed `400 bad-request` (C5
+   business-error part, M20c3): missing session choice (`forager 'bee' has no
+   session binding`), fresh missing project, ambiguous multi-harness fresh
+   missing explicit harness, and empty/whitespace string input. After an
+   accepted `202` handoff, activation failures (including busy) still follow
+   the error+drop placeholder.
 
 ## 14. Observability
 
@@ -1323,8 +1379,16 @@ not an optional cleanup:
   `live.json`/HiveTemplate top-level lenient, subobject/Honey strict.
 - [x] Schedule any Bee including control kinds (M20a3 C1); schedule input
   template remains TBD until H14 design.
-- [ ] Dispatch redesign: arbitrary graph/node, typed missing-session errors,
-  non-addressable ephemeral graphs, ownerless receiver, Rest+no-future cleanup.
+- [x] Dispatch typed business errors (missing session/project, ambiguous
+  multi-harness missing harness) and empty/whitespace input validation: HTTP 400
+  `bad-request`, never 500; single-harness default preserved (M20c3, C5
+  business-error part).
+- [x] Ephemeral graphs non-addressable from every public service/HTTP/CLI
+  surface (404 not-found) and released only at Rest with no future scheduled
+  trigger (`at` unfired / any `every`); normal Rest/Honey unchanged (M20c3,
+  C5e 1/3).
+- [ ] Dispatch redesign remainder: arbitrary on-the-fly graph/node dispatch and
+  ownerless reply receiver (C5/C5e).
 - [x] Guard timeout external waxd/CLI configuration; default 120 s retained
   (M20a3 C3).
 - [x] Gather config and matching layer (M20b1): reserved `default` type
@@ -1376,8 +1440,10 @@ not an optional cleanup:
    (H11).
 4. Schedule value template with time variables and persistence of last-fire
    times (H14); schedule target C1 is implemented (M20a3).
-5. Dispatch ephemeral graph construction details and ownerless reply receiver
-   design (C5e); typed missing-session error rule is decided.
+5. Dispatch arbitrary graph construction details and ownerless reply receiver
+   design (C5/C5e remainder); typed missing-session/fresh-harness errors, blank
+   input validation, ephemeral non-addressability and Rest+no-future cleanup
+   are decided and implemented (M20c3).
 6. Honey layout migration plan from apiaries path to lives path; existing
    state handling.
 7. Observability log destination/format/retention, drop/failed counter and

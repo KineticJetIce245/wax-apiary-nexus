@@ -125,6 +125,17 @@ export class SchedulerService {
     return this.entries.has(graphId);
   }
 
+  /** True when the graph has a future scheduled occurrence. */
+  hasFuture(graphId: string): boolean {
+    const state = this.exportState(graphId);
+    if (state === undefined) {
+      return false;
+    }
+    return Object.values(state.triggers).some(
+      (entry) => entry.kind === 'every' || entry.fired !== true,
+    );
+  }
+
   /** Current occurrence markers for a graph; undefined without a scheduler. */
   exportState(graphId: string): SchedulerState | undefined {
     return this.entries.get(graphId)?.scheduler.exportState();

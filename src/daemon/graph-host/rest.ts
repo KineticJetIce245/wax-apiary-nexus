@@ -3,8 +3,9 @@ import { messageOf } from './context.js';
 
 /**
  * Rest is an observation of the field, not a driver pass. When a graph reaches
- * Rest the host flushes its Honey (best effort) and releases an ephemeral
- * dispatch graph. No loop polls the field: the runtime reports the transition.
+ * Rest the host flushes a normal graph's Honey (best effort) and releases an
+ * ephemeral dispatch graph only when it has no future scheduled trigger. No
+ * loop polls the field: the runtime reports the transition.
  */
 export function handleRestTransition(context: LiveHiveHostContext, graphId: string): void {
   const live = context.graphs.peek(graphId)?.value;
@@ -12,7 +13,9 @@ export function handleRestTransition(context: LiveHiveHostContext, graphId: stri
     return;
   }
   if (live.ephemeral) {
-    void releaseEphemeral(context, graphId);
+    if (!context.schedulers.hasFuture(graphId)) {
+      void releaseEphemeral(context, graphId);
+    }
     return;
   }
   if (live.honey !== undefined) {
@@ -50,14 +53,20 @@ async function releaseEphemeral(
   if (live?.ephemeral !== true) {
     return;
   }
+  if (context.schedulers.hasFuture(graphId)) {
+    return;
+  }
   await live.runtime.settle(context.maxWaitMs);
   const current = context.graphs.peek(graphId)?.value;
   if (current?.ephemeral !== true || !current.runtime.snapshot().rest) {
     return;
   }
+  if (context.schedulers.hasFuture(graphId)) {
+    return;
+  }
   await context.lock.tryRun(graphId, async () => {
     const again = context.graphs.peek(graphId)?.value;
-    if (again?.ephemeral !== true) {
+    if (again?.ephemeral !== true || context.schedulers.hasFuture(graphId)) {
       return false;
     }
     return context.graphs.unload(graphId);

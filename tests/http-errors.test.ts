@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import {
+  DispatchConflictError,
+  DispatchSessionNotFoundError,
+  DispatchValidationError,
+} from '../src/b/dispatch-service.js';
 import { toHttpError } from '../src/control/http-errors.js';
 import { ForagerExecutionError } from '../src/session/forager.js';
+import { BindingValidationError } from '../src/session/instantiate-foragers.js';
 import { SessionBusyError } from '../src/session/session-errors.js';
 import type { ExecutionCancelReason } from '../src/session/workspace.js';
 
@@ -85,4 +91,37 @@ test('a submission-time SessionBusyError maps to 409 session-busy', () => {
   assert.equal(http.status, 409);
   assert.equal(http.code, 'session-busy');
   assert.equal(http.message, 'session is busy');
+});
+
+test('DispatchValidationError maps to 400 bad-request with its safe business message', () => {
+  const http = toHttpError(
+    new DispatchValidationError("forager 'bee' has no session binding"),
+  );
+  assert.equal(http.status, 400);
+  assert.equal(http.code, 'bad-request');
+  assert.equal(http.message, "forager 'bee' has no session binding");
+});
+
+test('BindingValidationError surfaces its first safe issue message as 400 bad-request', () => {
+  const http = toHttpError(
+    new BindingValidationError([
+      {
+        code: 'unknown-harness',
+        nodeId: 'bee',
+        message: "forager 'bee' fresh binding needs an explicit harness",
+      },
+    ]),
+  );
+  assert.equal(http.status, 400);
+  assert.equal(http.code, 'bad-request');
+  assert.equal(http.message, "forager 'bee' fresh binding needs an explicit harness");
+});
+
+test('dispatch not-found and conflict mapping stay 404 and 409', () => {
+  const notFound = toHttpError(new DispatchSessionNotFoundError('missing-session'));
+  assert.equal(notFound.status, 404);
+  assert.equal(notFound.code, 'not-found');
+  const conflict = toHttpError(new DispatchConflictError('sessionParams.model conflicts'));
+  assert.equal(conflict.status, 409);
+  assert.equal(conflict.code, 'conflict');
 });

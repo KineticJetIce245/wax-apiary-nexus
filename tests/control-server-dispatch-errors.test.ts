@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test, { type TestContext } from 'node:test';
 
+import type { Project } from '../src/project/kernel.js';
+import { SessionRegistry } from '../src/session/session-registry.js';
+import { Workspace } from '../src/session/workspace.js';
 import {
   makeEnv,
   makeEnvWithAdapter,
@@ -134,6 +140,119 @@ test('an accepted dispatch never returns execution state or output', async (t) =
   assert.deepEqual(response.body, { ok: true });
   assert.equal(response.text.includes('output'), false);
   assert.equal(response.text.includes('timeout'), false);
+});
+
+test('dispatch missing session choice and blank input map to 400 bad-request', async (t) => {
+  const env = makeEnv();
+  const running = await startEnv(t, env);
+  const url = running.info.url;
+  const token = running.token;
+
+  const missingSession = await postJson(url, token, '/dispatch', { input: 'x' });
+  assert.equal(missingSession.status, 400, missingSession.text);
+  assert.equal(missingSession.body?.['code'], 'bad-request');
+  assert.equal(missingSession.body?.['error'], "forager 'bee' has no session binding");
+
+  for (const input of ['', '   ', ' \t\n ']) {
+    const blank = await postJson(url, token, '/dispatch', {
+      input,
+      sessionParams: { harness: 'codex' },
+    });
+    assert.equal(blank.status, 400, blank.text);
+    assert.equal(blank.body?.['code'], 'bad-request');
+  }
+  assert.deepEqual(env.adapter.prompts, []);
+  assert.equal(env.registry.list().length, 0);
+});
+
+test('dispatch fresh without a project maps to 400 bad-request', async (t) => {
+  const env = makeEnv();
+  const running = await startServer(env);
+  t.after(async () => {
+    await running.server.stop();
+    await env.workspace.stop();
+  });
+
+  const response = await postJson(running.info.url, running.token, '/dispatch', {
+    input: 'x',
+    sessionParams: { harness: 'codex' },
+  });
+  assert.equal(response.status, 400, response.text);
+  assert.equal(response.body?.['code'], 'bad-request');
+  assert.equal(response.body?.['error'], 'dispatch needs a project for a fresh session');
+  assert.deepEqual(env.adapter.prompts, []);
+});
+
+test('dispatch fresh resolves the only harness without explicit harness', async (t) => {
+  const env = makeEnv({ output: 'single-harness' });
+  const running = await startEnv(t, env);
+  const response = await postJson(running.info.url, running.token, '/dispatch', {
+    input: 'single',
+    sessionParams: {},
+  });
+  assert.equal(response.status, 202, response.text);
+  assert.deepEqual(response.body, { ok: true });
+  await waitForPrompt(env.adapter, 'single');
+});
+
+function makeMultiHarnessEnv(): {
+  readonly env: TestEnv;
+  readonly secondWorkspace: Workspace;
+} {
+  const codexAdapter = new FakeAdapter();
+  const dshAdapter = new FakeAdapter();
+  const codexWorkspace = new Workspace(codexAdapter);
+  const dshWorkspace = new Workspace(dshAdapter);
+  const project: Project = {
+    id: 'multi-dispatch-project',
+    directory: mkdtempSync(join(tmpdir(), 'wax-multi-dispatch-')),
+  };
+  const registry = new SessionRegistry({
+    workspaces: new Map([['codex', codexWorkspace], ['dsh', dshWorkspace]]),
+  });
+  const stateRoot = mkdtempSync(join(tmpdir(), 'wax-multi-dispatch-state-'));
+  return {
+    env: {
+      adapter: codexAdapter,
+      workspace: codexWorkspace,
+      registry,
+      project,
+      stateRoot,
+      daemonDir: join(stateRoot, 'waxd'),
+    },
+    secondWorkspace: dshWorkspace,
+  };
+}
+
+test('dispatch fresh in a multi-harness registry requires an explicit harness and reports 400', async (t) => {
+  const { env, secondWorkspace } = makeMultiHarnessEnv();
+  const running = await startServer(env, { liveProject: env.project });
+  t.after(async () => {
+    await running.server.stop();
+    await env.workspace.stop();
+    await secondWorkspace.stop();
+  });
+
+  const ambiguous = await postJson(running.info.url, running.token, '/dispatch', {
+    input: 'x',
+    sessionParams: {},
+  });
+  assert.equal(ambiguous.status, 400, ambiguous.text);
+  assert.equal(ambiguous.body?.['code'], 'bad-request');
+  assert.equal(
+    ambiguous.body?.['error'],
+    "forager 'bee' fresh binding needs an explicit harness",
+  );
+  assert.deepEqual(env.adapter.prompts, []);
+  assert.equal(env.registry.list().length, 0);
+
+  const explicit = await postJson(running.info.url, running.token, '/dispatch', {
+    input: 'explicit',
+    sessionParams: { harness: 'codex' },
+  });
+  assert.equal(explicit.status, 202, explicit.text);
+  assert.deepEqual(explicit.body, { ok: true });
+  await waitForPrompt(env.adapter, 'explicit');
 });
 
 function foragerDefinition(id: string): Record<string, unknown> {

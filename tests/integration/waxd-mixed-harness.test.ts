@@ -308,6 +308,8 @@ test(
       const catalogLoaded = await request(info, token, 'GET', '/lives');
       assert.equal(catalogLoaded.status, 200);
       assert.equal(catalogLoaded.body['lives']?.[0]?.['state'], 'loaded');
+      const sessionsBeforeReload = readSessionRecords(daemonDir);
+      assert.equal(sessionsBeforeReload.length, 2);
 
       const unload = await request(info, token, 'POST', '/lives/unload', {
         liveId: 'mixed-harness',
@@ -363,12 +365,10 @@ test(
       assert.match(codexPromptsAfterReload[1] ?? '', /1000 through 9999/);
       assert.match(dshPromptsAfterReload[1] ?? '', /100 through 999/);
 
-      const sessionsOnDisk = JSON.parse(
-        readFileSync(join(daemonDir, 'sessions.json'), 'utf8'),
-      ) as Array<Record<string, unknown>>;
-      assert.deepEqual(
-        sessionsOnDisk.map((record) => record['harness']).sort(),
-        ['codex', 'dsh'],
+      assertFreshSessionsOnDisk(
+        daemonDir,
+        sessionsBeforeReload,
+        join(stateRoot, 'lives', 'mixed-harness', 'live.json'),
       );
       assert.equal(existsSync(join(daemonDir, 'codex')), false);
       assert.equal(existsSync(join(daemonDir, 'dsh')), false);
@@ -398,3 +398,38 @@ test(
     }
   },
 );
+
+function readSessionRecords(daemonDir: string): Array<Record<string, unknown>> {
+  return JSON.parse(
+    readFileSync(join(daemonDir, 'sessions.json'), 'utf8'),
+  ) as Array<Record<string, unknown>>;
+}
+
+/** Ordinary fresh binds per load: reload adds one distinct session per harness. */
+function assertFreshSessionsOnDisk(
+  daemonDir: string,
+  beforeReload: readonly Record<string, unknown>[],
+  livePath: string,
+): void {
+  const records = readSessionRecords(daemonDir);
+  assert.equal(records.length, 4);
+  assert.deepEqual(
+    records.map((record) => record['harness']).sort(),
+    ['codex', 'codex', 'dsh', 'dsh'],
+  );
+  for (const harness of ['codex', 'dsh']) {
+    const current = records.filter((record) => record['harness'] === harness);
+    const previous = beforeReload.filter((record) => record['harness'] === harness);
+    assert.equal(previous.length, 1);
+    assert.equal(current.length, 2);
+    assert.equal(new Set(current.map((record) => record['conversationId'])).size, 2);
+    assert.equal(new Set(current.map((record) => record['nativeId'])).size, 2);
+    const previousId = previous[0]?.['conversationId'];
+    assert.ok(typeof previousId === 'string' && previousId.length > 0);
+    assert.equal(current.filter((record) => record['conversationId'] === previousId).length, 1);
+  }
+  assert.deepEqual(
+    (JSON.parse(readFileSync(livePath, 'utf8')) as Record<string, unknown>)['bindings'],
+    {},
+  );
+}

@@ -11,9 +11,9 @@ Status markers used below:
 - **Approved / implemented** — final owner-approved rule, and the current code
   describes it. The code baseline is origin `ac60d2d` (2026-12-17) plus the M20
   implementation commits.
-- **Planned (M20)** — owner-approved final rule that the current code does not
-  implement yet. Current behavior in the same area is temporary or divergent
-  and must not be presented as the final rule.
+- **Pending / not implemented (TODO)** — an agreed direction or rule that the
+  current code does not implement yet. Current behavior in the same area is
+  temporary or divergent and must not be presented as the final rule.
 - **Temporary** — an explicit placeholder or current workaround whose final
   replacement is named but not yet implemented.
 - **TBD** — not decided. Current behavior is recorded only as implementation
@@ -42,7 +42,7 @@ Status markers used below:
 
 ### 1.2 Attachments
 
-**Approved / implemented (M20b3; C2/R15/D18/附C2).**
+**Approved / implemented (M20b3; C2/R15/D18).**
 
 - WAX's contract, runtime, forager and user validation do not classify
   attachments as image/audio/file and have no extension table. The shared
@@ -62,7 +62,8 @@ Status markers used below:
   attachments to the model (a path manifest, native file reference or another
   adapter-chosen mechanism); the exact mechanism is adapter-local.
   The final manifest format is adapter-owned and not standardized by this
-  contract.
+  contract. Optional standardization of a non-image manifest remains pending
+  and **TBD** if the owner wants it.
 - Implemented delivery (M20b3): each adapter decides inline images locally.
   Codex puts the main text first, sends native `localImage` for an
   adapter-decided image with a usable path, and appends a separate
@@ -79,7 +80,7 @@ Status markers used below:
 
 ### 2.1 `live.json`
 
-**Approved / implemented** (with gather/Bee details changed by Planned items
+**Approved / implemented** (with gather/Bee details implemented as noted
 below).
 
 ```text
@@ -147,8 +148,9 @@ Beeline = { fromBee: beeId, toBee: beeId,
 
 ### 2.2 `HiveTemplate`
 
-**Current shape approved provisionally; exact public shape remains TBD (H13).**
-Keep the current code shape until the redesign.
+**Pending / not implemented (TODO/TBD, H13):** the current shape is
+provisionally accepted and remains in code until the final public shape is
+designed.
 
 ```text
 HiveTemplate = {
@@ -187,12 +189,12 @@ Schedule = { scheduleId: string, targetBee: beeId, at: string } // exactly one
   validation and runtime trigger validation; a scheduled control Bee applies
   its own rules to the delivered Value.
 - Current delivery Value is the fixed placeholder `{ message: "" }`.
-- **TBD (H14):** schedule input becomes a Value template defined on the
-  schedule with time-related variables (for example current time and time
-  since the last activation/fire). Exact field shape, variable names,
-  semantics, first-fire missing values, rendering rules and persistence of
-  last-fire times are undecided. The current fixed empty message is a temporary
-  placeholder, not the final schedule input design.
+- **Pending / not implemented (TODO/TBD, H14):** schedule input becomes a Value
+  template defined on the schedule with time-related variables (for example
+  current time and time since the last activation/fire). Exact field shape,
+  variable names, semantics, first-fire missing values, rendering rules and
+  persistence of last-fire times are undecided. The current fixed empty
+  message is a temporary placeholder, not the final schedule input design.
 
 ### 2.4 Paths, rules and parse-time validation
 
@@ -238,6 +240,10 @@ Schedule = { scheduleId: string, targetBee: beeId, at: string } // exactly one
   rejected.
 
 ## 3. Bee kinds and configuration
+
+Built-in kinds below are implemented. **Pending / not implemented (TODO/TBD):**
+plugin-defined Bee kinds (public contract and loader) and RoleLabel injection
+or semantics beyond the current label-only metadata.
 
 ### 3.1 Built-in I/O defaults
 
@@ -826,14 +832,15 @@ adapter FIFO queueing). Delivery surfaces only acknowledge field handoff (202);
 a refused activation is logged/dropped under the current placeholder policy,
 not an HTTP binding/load error.
 
-**TBD (H2b/H3/H4):** graph loadedness and a forager waiting for a native receipt
-are to be decoupled. Unloading/disposing a graph must not dispose or unsubscribe
-an in-flight forager waiter; when the receipt arrives, the result attempts to
-return to the graph (reloading its snapshot if unloaded), and if it cannot be
-attributed to a graph, it goes to the ownerless reply receiver planned under
-dispatch. Redesign of late-result wait ownership and graph unload is pending;
-the current mechanism that extends the whole old instantiated executor until
-all pending executions finish is **not approved** as the final architecture.
+**Pending / not implemented (TODO/TBD, H2b/H3/H4):** graph loadedness and a
+forager waiting for a native receipt are to be decoupled. Unloading/disposing a
+graph must not dispose or unsubscribe an in-flight forager waiter; when the
+receipt arrives, the result attempts to return to the graph (reloading its
+snapshot if unloaded), and if it cannot be attributed to a graph, it goes to the
+ownerless reply receiver pending design under dispatch. Redesign of late-result
+wait ownership and graph unload is pending; the current mechanism that extends
+the whole old instantiated executor until all pending executions finish is
+**not approved** as the final architecture.
 
 Late-result retry schedule, conflict/overwrite policy when multiple outcomes
 target one node, exhaustion behavior, unload snapshot-failure behavior, and
@@ -846,18 +853,19 @@ executor stays alive while pending. None of these are guaranteed final rules.
 
 ### 9.4 Topology migration and in-place editing
 
-Owner vision (H11): topology edits should happen in place on a loaded graph
-without an unload. Current `migrate` (unload, write new `live.json`, load again;
-on failure restores previous `live` file but not a reloaded graph; restores
-Honey only when graph revision is unchanged) is **Temporary / TBD** until the
-in-place design is done. Do not treat its rollback scope as the final topology
-change contract.
+**Pending / not implemented (TODO/TBD, H11):** owner vision is that topology
+edits should happen in place on a loaded graph without an unload. Current
+`migrate` (unload, write new `live.json`, load again; on failure restores
+previous `live` file but not a reloaded graph; restores Honey only when graph
+revision is unchanged) is temporary until the in-place design is done. Do not
+treat its rollback scope as the final topology change contract.
 
 ## 10. Dispatch and ephemeral graphs
 
-Final approved direction (C5/C5e; typed validation, non-addressability and
-Rest/no-future cleanup implemented M20c3; arbitrary graph dispatch and ownerless
-receiver remain TBD):
+**Implemented (M20c3) for C5 typed validation and C5e parts:** non-addressable
+ephemeral graphs and Rest/no-future cleanup. **Pending / not implemented
+(TODO/TBD):** arbitrary on-the-fly graph/node dispatch and the ownerless reply
+receiver.
 
 - Dispatch is redesigned around arbitrary nodes/graphs created on the fly, not
   a hard-coded single-forager graph. Any appropriate Bee kind/configuration may
@@ -1128,7 +1136,7 @@ legacy Honey error is returned without path. Forager failed/unknown -> 500
 
 ### 12.2 Target Honey layout and migration
 
-**Planned (M20):** target snapshot location is
+**Pending / not implemented (TODO/TBD):** target snapshot location is
 `<stateRoot>/lives/<liveId>/honey/field.json` and `.../scheduler.json`, beside
 the LiveHive's `live.json`. Migration of existing
 `apiaries/<apiary>/compositions/.../honey` state, compatibility during
@@ -1300,11 +1308,11 @@ Until replaced:
   as `pheromone.rejected`, `node.failed`, `runtime.restored`,
   `graph.cleanup-failed`, `graph.catalog-failed`, `scheduler.trigger-failed`,
   `scheduler.unconfirmed`; many are discarded by default today.
-- Approved direction (C7, Planned M20c): wire runtime log callbacks, host
-  events and metadata-only request logger into the default daemon; add a log
-  file, drop/failed counters and a query surface. Exact locations, formats,
-  severity, retention, counters, and query endpoints/routes are **TBD**
-  pending that follow-up design.
+- **Pending / not implemented (TODO/TBD), C7:** wire runtime log callbacks,
+  host events and metadata-only request logger into the default daemon; add a
+  log file, drop/failed counters and a query surface. Exact locations,
+  formats, severity, retention, counters, and query endpoints/routes are
+  **TBD** pending that follow-up design.
 - Hard rule: logs/events never contain prompt, model output or token bodies.
   They may carry node/edge ids, event/outcome, counts, error classes/codes and
   non-body metadata. Explicit field outputs use explicit routes only. Request
@@ -1369,13 +1377,13 @@ Approved and currently retained:
 
 ## 16. Known implementation gaps checklist
 
-Use this checklist when implementing M20; each row is a contract difference,
-not an optional cleanup:
+Checked rows are implemented. Unchecked rows are **Pending / not implemented
+(TODO/TBD)** and remain contract differences, not optional cleanup:
 
 - [x] Remove attachment classification from WAX runtime/forager/user; deliver
   all normalized `{ path: string | null; mediaType?: string }` hints; keep user
   `image`/`file` names as non-empty attachment-count checks; remove synthetic
-  prompt and 25 MiB DSH cap (M20b3 C2/R15/D18/附C2).
+  prompt and 25 MiB DSH cap (M20b3 C2/R15/D18).
 - [ ] Rename schema-visible rules already covered by public docs; keep
   `live.json`/HiveTemplate top-level lenient, subobject/Honey strict.
 - [x] Schedule any Bee including control kinds (M20a3 C1); schedule input
@@ -1388,8 +1396,9 @@ not an optional cleanup:
   surface (404 not-found) and released only at Rest with no future scheduled
   trigger (`at` unfired / any `every`); normal Rest/Honey unchanged (M20c3,
   C5e 1/3).
-- [ ] Dispatch redesign remainder: arbitrary on-the-fly graph/node dispatch and
-  ownerless reply receiver (C5/C5e).
+- [ ] **Pending / not implemented (TODO/TBD):** dispatch redesign remainder —
+  arbitrary on-the-fly graph/node dispatch and ownerless reply receiver
+  (C5/C5e).
 - [x] Guard timeout external waxd/CLI configuration; default 120 s retained
   (M20a3 C3).
 - [x] Gather config and matching layer (M20b1): reserved `default` type
@@ -1420,16 +1429,20 @@ not an optional cleanup:
   `bindings[nodeId] = sessionId` into `live.json`, removal of legacy
   `graph-bindings.json` read/write wiring and leaving the old file untouched
   (M20c2, H1/D20).
-- [ ] Decouple unload from waiter; late-result/unload redesign remains **TBD**
-  (H2b/H3/H4).
+- [ ] **Pending / not implemented (TODO/TBD):** decouple unload from waiter;
+  late-result/unload redesign remains TBD (H2b/H3/H4).
 - [x] Lazy load when only `live.json` exists (Honey optional) (M20a3 H10).
-- [ ] H11 in-place topology editing design; retire or redefine current migrate.
-- [ ] H10/H12/H13 consistency and Honey layout migration to
-  `lives/<liveId>/honey/...`.
-- [ ] Observability wiring, log file, counters, query surface; metadata-only
-  logging hard rule.
-- [ ] Final error-handling design for D3/D6/D7, H8, R9, gather timeout,
-  process/crash recovery.
+- [ ] **Pending / not implemented (TODO/TBD):** H11 in-place topology editing
+  design; retire or redefine current migrate.
+- [ ] **Pending / not implemented (TODO/TBD):** Honey layout migration to
+  `lives/<liveId>/honey/...`; H13 final `HiveTemplate` public shape.
+- [ ] **Pending / not implemented (TODO/TBD):** observability wiring, log file,
+  counters, query surface; metadata-only logging is an implemented hard rule.
+- [ ] **Pending / not implemented (TODO/TBD):** final error-handling design for
+  D3/D6/D7, H8, R9, gather timeout, process/crash recovery.
+- [ ] **Pending / not implemented (TODO/TBD):** plugin-defined Bee kinds;
+  RoleLabel injection/final semantics beyond label-only metadata; optional
+  standardization of the adapter-owned non-image attachment manifest.
 
 ## 17. Open questions requiring owner/design decisions
 

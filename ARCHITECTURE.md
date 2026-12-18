@@ -168,7 +168,8 @@ or written.
 Loading whether a graph exists and waiting for a native reply are independent.
 Unloading a graph must not dispose or unsubscribe a forager waiter that is still
 awaiting its native receipt. What owns that in-flight waiter, and how late
-results are retried, reconciled or routed, is under redesign; see
+results are retried, reconciled or routed, is **pending / not implemented
+(TODO/TBD)** under redesign; see
 [DESIGN-DETAILS.md](DESIGN-DETAILS.md).
 
 ### 4.7 Dispatch and ephemeral graphs
@@ -179,12 +180,16 @@ shape. It uses the same execution, admission and approval path as any other
 graph. Missing session choice is reported as typed binding/configuration
 error, not an internal fault.
 
+Typed dispatch validation, non-addressability and Rest/no-future cleanup are
+implemented. Arbitrary on-the-fly graph construction and ownerless reply
+reception are **pending / not implemented (TODO/TBD)**.
+
 An ephemeral graph carries an `ephemeral` marker only; it needs no additional
 silent lifecycle state. It is not externally addressable on any public entry
 point, even if an internal identifier exists. Schedules are permitted to
 target it. It is destroyed once it is at Rest and has no future scheduled
 delivery. Results either flow through the graph or go to a dedicated ownerless
-reply receiver planned for results with no owning caller.
+reply receiver pending design for results with no owning caller.
 
 ## 5. Persistence and residency
 
@@ -192,7 +197,9 @@ reply receiver planned for results with no owning caller.
 is a saved graph with session defaults. Honey stores durable field snapshots
 and scheduler bookkeeping. The target Honey location is under the LiveHive's
 own state directory (`lives/<liveId>/honey/...`); the location and migration of
-existing state are tracked in [DESIGN-DETAILS.md](DESIGN-DETAILS.md).
+existing state are **pending / not implemented (TODO/TBD)** and tracked in
+[DESIGN-DETAILS.md](DESIGN-DETAILS.md). The current apiaries path remains
+temporary.
 
 Honey ownership is fail-closed: incompatible field state is not migrated or
 silently discarded, and legacy snapshots are preserved. Per-bee last outputs
@@ -214,17 +221,18 @@ automatic replay of side-effecting work, and fail closed when state is
 uncertain. Current placeholders and the list of deferred decisions are in
 [DESIGN-DETAILS.md](DESIGN-DETAILS.md).
 
-Observability is currently incomplete in the default daemon. The target is that
-runtime logs and lifecycle events reach an operator-visible sink and that drop
-and failure counts can be queried. Logs and events carry metadata, never prompt,
-model-output or token bodies; explicit field outputs use explicit routes.
-Exact log destinations, formats, counters and query surfaces remain open.
+Observability is **pending / not implemented (TODO/TBD)** in the default daemon.
+The target is that runtime logs and lifecycle events reach an operator-visible
+sink and that drop and failure counts can be queried. Logs and events carry
+metadata, never prompt, model-output or token bodies; explicit field outputs
+use explicit routes. Exact log destinations, formats, counters and query
+surfaces remain open.
 
 ## 7. Open architecture work
 
-The following directions are approved or under review but deliberately not
-specified as final mechanics here. Exact status, current behavior and open
-questions are recorded in [DESIGN-DETAILS.md](DESIGN-DETAILS.md).
+The following items are **pending / not implemented (TODO/TBD)**; their final
+mechanics are deliberately not specified here. Exact status, current behavior
+and open questions are recorded in [DESIGN-DETAILS.md](DESIGN-DETAILS.md).
 
 - Error handling and extreme recovery, including deferred queue defaults and
   uncertain submission outcomes.
@@ -233,9 +241,14 @@ questions are recorded in [DESIGN-DETAILS.md](DESIGN-DETAILS.md).
 - In-place topology editing without unload; the current unload/reload migrate
   flow is temporary pending that design.
 - Schedule input as a Value template with time-related variables.
-- Dispatch graph construction, ownerless reply reception and typed errors.
+- Dispatch arbitrary on-the-fly graph/node construction and ownerless reply
+  reception (typed validation, non-addressability and Rest/no-future cleanup
+  are implemented).
 - Honey layout migration and legacy state handling.
 - Observability destinations, counters and query surface.
+- Final `HiveTemplate` public shape, plugin-defined Bee kinds, RoleLabel
+  injection/final semantics, and optional standardization of the
+  adapter-owned non-image attachment manifest.
 
 ## 8. Documents
 

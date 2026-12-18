@@ -3,9 +3,10 @@
 Status: **public contract with implementation markers**. This is the detailed
 public contract for the Hive Coordination Fabric. The code baseline is the
 `ac60d2d` origin (2026-12-17) plus the M20 implementation commits.
-Owner-approved rules not yet implemented are marked **Planned (M20)**; current
-workarounds and undecided behavior are marked **Temporary** or **TBD**. Exact
-internal schemas, algorithms, defaults, error tables and open items are in
+Implemented rules are marked implemented; agreed work not yet implemented is
+marked **Pending / not implemented (TODO)** or **TBD**; current workarounds are
+marked **Temporary**. Exact internal schemas, algorithms, defaults, error
+tables and open items are in
 [DESIGN-DETAILS.md](DESIGN-DETAILS.md); the high-level design is
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -128,7 +129,8 @@ rejected, not migrated. There is no revision field, CAS or lease.
   and other public limits follow DESIGN-DETAILS §15.2.
 - `HiveTemplate` has `{ schemaVersion: 1, templateId, hive: { bees, beelines },
   defaults: { beeId: SessionParams }, schedules? }`. Its exact public shape is
-  **TBD (H13)**; current code remains authoritative until redesigned.
+  **Pending / not implemented (TODO/TBD, H13)**; current code remains
+  authoritative until redesigned.
 
 ## 3. Bee
 
@@ -151,7 +153,7 @@ Bee = {
 - **Value** is a free JSON object. `message` is the universal text convention;
   `attachments` is a hint list `{ path, mediaType? }`. Every other field is
   arbitrary JSON. There is no `kind`/`structured` wrapper.
-- **Attachments (C2/R15/D18/附C2, implemented M20b3):** WAX runtime, forager and
+- **Attachments (C2/R15/D18, implemented M20b3):** WAX runtime, forager and
   user validation do not classify image/audio/file and have no extension
   table. The shared input hint is `AttachmentHint { path: string | null;
   mediaType?: string }`; each adapter decides how to deliver an attachment to
@@ -164,12 +166,15 @@ Bee = {
   There is no synthetic `"See attached input."` prompt; adapters actually pass
   attachments, including non-image files, via adapter-owned text/reference
   blocks in their input items. The final manifest format is adapter-owned and
-  not fixed here. Codex uses native `localImage` when its own mediaType/
+  not fixed here; optional standardization of a non-image manifest remains
+  pending/TBD. Codex uses native `localImage` when its own mediaType/
   extension rule identifies an image with a usable path and a reference block
   for every other hint. DSH/ACP inlines readable adapter-decided images only
   when prompt capabilities allow images, with no WAX byte cap, and emits a
   reference block for disabled, non-image, unreadable or null-path entries.
-- **RoleLabel** is a label only; it never routes or binds a session.
+- **RoleLabel** is currently label-only: it never routes or binds a session.
+  **Pending / not implemented (TODO/TBD):** RoleLabel injection and its final
+  semantics beyond this metadata label.
 - **Built-in I/O defaults:** forager `reads: []`, `writes: ["message"]`;
   worker `reads: []`, `writes: ["message"]`;
   condition/counter/user/spread/gather `reads: []`, `writes: []`. An instance
@@ -244,6 +249,8 @@ Bee = {
   `when: "continue"` and `when: "done"`. Each activation adds `step` to its
   persisted count and branches `done` once `count >= max`, else `continue`.
   Internal loop safety also uses condition plus receptor overflow.
+- **Pending / not implemented (TODO/TBD):** plugin-defined Bee kinds beyond
+  these built-ins, including their public contract and loader.
 
 ### 3.1 Spread config
 
@@ -439,10 +446,10 @@ targets a Bee and fires `at` (ISO instant) or `everyMs >= 1000`.
 - **Implemented (C1, M20a3):** any Bee may be target, including control Bees;
   the former task-only (`forager`/`worker`/`user`) restriction is removed.
 - **Temporary:** current delivery input is `{ message: "" }`.
-- **TBD (H14):** schedule input becomes a Value template with time-related
-  variables (current time, time since last activation/fire, etc.); exact field
-  names/semantics/first-fire/persistence are undecided. Schedule does not
-  produce output or execution identity.
+- **Pending / not implemented (TODO/TBD, H14):** schedule input becomes a Value
+  template with time-related variables (current time, time since last
+  activation/fire, etc.); exact field names/semantics/first-fire/persistence
+  are undecided. Schedule does not produce output or execution identity.
 
 ## 4. Beeline
 
@@ -480,13 +487,12 @@ Beeline = { beelineId, fromBee, toBee,
   queues FIFO. `trigger` and `dispatch` remain delivery-only 202 handoffs; a
   refused activation is logged/dropped under the current placeholder policy,
   with final error handling still TBD.
-- Loading a graph is decoupled from a forager waiting for a native receipt
-  (**Planned M20, H2b/H3/H4; redesign TBD**). Unload/dispose must not dispose
-  or unsubscribe an in-flight waiter. Late result returns to the
-  loaded/reloaded graph or to a
-  planned ownerless reply receiver. Wait ownership, retry policy and unload
-  mechanics are **TBD**; current old-executor retention and retry behavior are
-  not approved final rules.
+- Decoupling graph loading from a forager waiting for a native receipt is
+  **Pending / not implemented (TODO/TBD, H2b/H3/H4)**. Unload/dispose must not
+  dispose or unsubscribe an in-flight waiter. Late result would return to the
+  loaded/reloaded graph or to the pending ownerless reply receiver. Wait
+  ownership, retry policy and unload mechanics are **TBD**; current
+  old-executor retention and retry behavior are not approved final rules.
 - A native approval is a runtime Guard hover. Runtime deadline is the only
   effective approval deadline; broker fallback timer only protects missed
   notification. Option name is `guardTimeoutMs` on waxd/ControlServer/Host/
@@ -557,8 +563,9 @@ Beeline = { beelineId, fromBee, toBee,
   the error+drop placeholder. Ephemeral is marked only, not externally
   addressable through any public surface even with a known id, and is destroyed
   at Rest with no future scheduled delivery (scheduler allowed; `at` unfired
-  and any `every` count as future). **Planned/TBD:** arbitrary node/graph
-  created on the fly; ownerless reply receiver for unowned results.
+  and any `every` count as future). **Pending / not implemented (TODO/TBD):**
+  arbitrary node/graph created on the fly and ownerless reply receiver for
+  unowned results.
 
 ## 7. Save, load, unload and persistence
 
@@ -570,7 +577,7 @@ Beeline = { beelineId, fromBee, toBee,
   `scheduler.json`; daemon files under `<daemonDir>` include `sessions.json`,
   `live-catalog.json`, token/info/lock; a legacy `graph-bindings.json` may
   still exist from an older version but is never read or written.
-  **Planned (M20):** target Honey path is
+  **Pending / not implemented (TODO/TBD):** target Honey path is
   `<stateRoot>/lives/<liveId>/honey/...`; migration of existing apiaries-path
   state is TBD/open. The current path is a known layout gap, not the target.
   Legacy `graph-bindings.json` is not read or written by any current flow and
@@ -609,20 +616,21 @@ Beeline = { beelineId, fromBee, toBee,
   final (§5, DESIGN-DETAILS §9.3); snapshot-failure scope **TBD** H4. Failed
   snapshot keeps graph loaded in current code (not final).
 - Idle unload described in §6.
-- `migrate` current unload→write new live→load replacement is **Temporary/TBD**
-  H11 pending in-place topology editing; it is not a Honey layout migration.
-  Current rollback only restores old live file, not necessarily old loaded graph,
-  and only restores Honey when revision unchanged; none of that is final.
+- **Pending / not implemented (TODO/TBD, H11):** in-place topology editing.
+  The current `migrate` unload→write new live→load replacement is temporary and
+  is not a Honey layout migration. Current rollback only restores old live file,
+  not necessarily old loaded graph, and only restores Honey when revision
+  unchanged; none of that is final.
 - No revision/CAS/lease. Manual file copy is not a supported LiveHive copy.
 
 ### 7.3 Observability
 
 Default `waxd` currently drops runtime logs, host cleanup/scheduler events and
 request logs (known gap C7). `inspect` and `output` are current observable
-surfaces. **Planned (M20c):** wire callbacks/logger to default daemon, add log
-file, drop/failed counters, query surface; exact destinations/formats/counters
-TBD. Hard rule: logs never contain prompt, output or token bodies; metadata
-only. Explicit output uses explicit routes.
+surfaces. **Pending / not implemented (TODO/TBD):** wire callbacks/logger to
+default daemon, add log file, drop/failed counters and query surface; exact
+destinations/formats/counters TBD. Hard rule: logs never contain prompt,
+output or token bodies; metadata only. Explicit output uses explicit routes.
 
 ### 7.4 Final error-handling status
 
